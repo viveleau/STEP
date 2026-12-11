@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Guide d’exploitation d’une station d’épuration</title>
+<meta name="claude:search" content="Guide de référence en français pour exploiter une station d’épuration (boues activées): calculs de charges, dimensionnement des ouvrages et équipements, analyses de laboratoire, diagnostic des dysfonctionnements. Chaque section contient des calculateurs interactifs. Aussi appelé fiche STEP ou aide-mémoire traitement des eaux usées.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f2f6f6;--sf:#fff;--ink:#12303a;--mu:#4d6a73;--ac:#1f6f8b;--ac2:#b7791f;--bd:#c9d9dc;--ok:#2f7d4f;--ko:#b3402f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f2128;--sf:#16303a;--ink:#e3eef0;--mu:#93b0b8;--ac:#6cc0dc;--ac2:#e0b25a;--bd:#2c4c57;--ok:#6fcf97;--ko:#ff8a78}}
+:root[data-theme="dark"]{--bg:#0f2128;--sf:#16303a;--ink:#e3eef0;--mu:#93b0b8;--ac:#6cc0dc;--ac2:#e0b25a;--bd:#2c4c57;--ok:#6fcf97;--ko:#ff8a78}
+*,*::before,*::after{box-sizing:inherit}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+header{padding:28px 20px 8px;max-width:1000px;margin:auto}
+h1{font:700 1.9rem/1.2 Georgia,"Times New Roman",serif;margin:0 0 6px}
+header p{margin:0;color:var(--mu);max-width:70ch}
+nav{display:flex;gap:4px;overflow-x:auto;max-width:1000px;margin:16px auto 0;padding:0 20px;border-bottom:1px solid var(--bd)}
+nav button{flex:none;background:none;border:0;border-bottom:3px solid transparent;color:var(--mu);padding:10px 12px;font:inherit;font-weight:600;cursor:pointer}
+nav button[aria-selected=true]{color:var(--ac);border-color:var(--ac)}
+nav button:focus-visible,input:focus-visible{outline:2px solid var(--ac2);outline-offset:2px}
+main{max-width:1000px;margin:auto;padding:8px 20px 48px}
+section{display:none}section.on{display:block}
+h2{font:700 1.25rem/1.3 Georgia,serif;margin:28px 0 8px;color:var(--ac)}
+h3{font-size:1rem;margin:18px 0 6px}
+p,li{max-width:80ch}
+.sc{overflow-x:auto;margin:8px 0}
+table{border-collapse:collapse;width:100%;min-width:560px;background:var(--sf);font-size:.93rem}
+th,td{border:1px solid var(--bd);padding:7px 9px;text-align:left;vertical-align:top}
+th{background:color-mix(in srgb,var(--ac) 14%,var(--sf))}
+code,.f{font-family:Consolas,"Courier New",monospace;font-size:.9em}
+.f{display:block;background:var(--sf);border-left:4px solid var(--ac2);padding:8px 12px;margin:6px 0;overflow-x:auto}
+.n{color:var(--mu);font-size:.88rem}
+.calc{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin:10px 0}
+label{display:flex;flex-direction:column;font-size:.85rem;color:var(--mu);gap:3px}
+input{font:inherit;padding:7px;border:1px solid var(--bd);border-radius:6px;background:var(--sf);color:var(--ink)}
+.res td:first-child{width:62%}.res td:last-child{font-weight:700}
+.b{color:var(--ko);font-weight:600}.g{color:var(--ok);font-weight:600}
+.mc{border:1px solid var(--bd);border-left:4px solid var(--ac);border-radius:8px;background:color-mix(in srgb,var(--ac) 6%,var(--sf));padding:4px 14px 10px;margin:16px 0}.mc h3{margin:10px 0 6px;color:var(--ac)}.mc table{min-width:0}
+</style>
+</head>
+<body>
+<header>
+<h1>Exploiter une station d’épuration</h1>
+<p>Aide-mémoire pour une station à boues activées: bases de calcul, dimensionnement, analyses et diagnostic. Les valeurs sont des ordres de grandeur usuels; elles ne remplacent ni l’arrêté préfectoral de la station ni les notes de calcul du constructeur.</p>
+</header>
+<nav role="tablist" id="tabs"></nav>
+<main>
+
+<section id="bases" data-t="Bases de calcul">
+<h2>Charges et équivalent-habitant (EH)</h2>
+<div class="sc"><table><tr><th>Paramètre</th><th>Par EH et par jour</th></tr>
+<tr><td>Volume d’eau</td><td>150 L (urbain, temps sec)</td></tr>
+<tr><td>DBO5</td><td>60 g</td></tr><tr><td>DCO</td><td>120 g</td></tr><tr><td>MES</td><td>70 à 90 g</td></tr>
+<tr><td>NTK / NGL</td><td>12 à 15 g</td></tr><tr><td>Phosphore total</td><td>2 à 4 g</td></tr></table></div>
+<span class="f">Charge (kg/j) = concentration (mg/L) × débit (m³/j) / 1000</span>
+<span class="f">Capacité (EH) = charge DBO5 (kg/j) / 0,060</span>
+<span class="f">Débit de pointe Qp = Qj × Cp / 24 (Cp ≈ 1,5 à 3 selon la taille du réseau)</span>
+<span class="f">Concentration = charge / débit, donc une dilution par eaux claires parasites se lit sur le rapport charge / EH</span>
+<div class="mc" data-c="eh"></div>
+<div class="mc" data-c="rend"></div>
+<h3>Cas de figure fréquents</h3>
+<ul>
+<li><b>Eaux claires parasites</b>: débit de nuit élevé (&gt; 30 % du débit moyen) et concentrations faibles.</li>
+<li><b>Réseau unitaire par temps de pluie</b>: dimensionner les ouvrages hydrauliques à Qp ou 2 à 3 × Qmoyen, la biologie sur la charge moyenne.</li>
+<li><b>Rejets industriels</b>: vérifier DCO/DBO5, toxiques, pH, conductivité, et l’équilibre DBO5 : N : P = 100 : 5 : 1.</li>
+</ul>
+<h2>Niveaux de rejet courants</h2>
+<p class="n">Arrêté du 21 juillet 2015 (stations ≥ 2 000 EH, hors zone sensible): DBO5 25 mg/L ou 80 % d’abattement, DCO 125 mg/L ou 75 %, MES 35 mg/L ou 90 %. L’azote et le phosphore dépendent de la zone sensible et de la taille; vérifier l’arrêté de la station.</p>
+</section>
+
+<section id="ouvrages" data-t="Ouvrages">
+<h2>Prétraitement</h2>
+<div class="sc"><table><tr><th>Ouvrage</th><th>Critères de dimensionnement</th></tr>
+<tr><td>Dégrilleur</td><td>Vitesse entre barreaux 0,6 à 1 m/s à Qp; espacement 15 à 40 mm (grossier), 3 à 10 mm (fin); section = Qp / (v × coefficient de colmatage 0,5 à 0,7)</td></tr>
+<tr><td>Dessableur-déshuileur aéré</td><td>Temps de séjour 10 à 15 min à Qmoy (≥ 5 min à Qp); vitesse ascensionnelle 10 à 15 m/h à Qmoy; air 1 à 1,5 m³ par m³ d’eau; zone d’écoulement calme de déshuilage ≈ 20 % de la surface</td></tr>
+<tr><td>Bassin tampon / bâche</td><td>Volume = Qp × temps (10 à 30 min); marnage selon pompes (6 à 10 démarrages/h maximum)</td></tr></table></div>
+<div class="mc" data-c="pre"></div>
+<h2>Décantation primaire (si présente)</h2>
+<span class="f">Surface S = Q / Vasc, avec Vasc = 1,2 à 2 m/h à Qmoy (≤ 3 m/h à Qp)</span>
+<p>Temps de séjour 1,5 à 2 h; hauteur d’eau 3 à 4 m. Abattement attendu: MES 50 à 65 %, DBO5 30 à 35 %.</p>
+<div class="mc" data-c="prim"></div>
+<h2>Traitement biologique à boues activées</h2>
+<div class="sc"><table><tr><th>Régime</th><th>Cm (kg DBO5/kg MVS/j)</th><th>Cv (kg DBO5/m³/j)</th><th>Âge de boue</th><th>Usage</th></tr>
+<tr><td>Forte charge</td><td>&gt; 1</td><td>&gt; 1,5</td><td>&lt; 3 j</td><td>Abattement carbone seul</td></tr>
+<tr><td>Moyenne charge</td><td>0,2 à 0,5</td><td>0,6 à 1,5</td><td>4 à 10 j</td><td>Carbone, nitrification partielle</td></tr>
+<tr><td>Faible charge</td><td>0,07 à 0,2</td><td>0,3 à 0,6</td><td>10 à 25 j</td><td>Nitrification, stabilisation</td></tr>
+<tr><td>Aération prolongée</td><td>0,03 à 0,07</td><td>0,1 à 0,35</td><td>&gt; 20 j</td><td>Petites stations, boues stabilisées</td></tr></table></div>
+<span class="f">Cm = F / (X × V)  avec F = charge DBO5 (kg/j), X = MVS (kg/m³), V = volume du bassin (m³)</span>
+<span class="f">Volume bassin V = F / (Cm × X)       Concentration usuelle X (MES) = 3 à 5 g/L</span>
+<span class="f">Âge de boue Ab = (X × V) / (boues extraites + MES perdues au rejet), en kg MES/j</span>
+<span class="f">Production de boues ≈ 0,6 à 0,9 kg MES / kg DBO5 éliminée (plus faible en aération prolongée)</span>
+<div class="mc" data-c="bio"></div>
+<h3>Besoin en oxygène</h3>
+<span class="f">AOR = a’·DBO5 éliminée + b’·X·V + 4,3·N nitrifié − 2,86·N dénitrifié   (kg O₂/j)</span>
+<p class="n">a’ = 0,5 à 0,65; b’ = 0,05 à 0,1 kg O₂/kg MVS/j. Ordre de grandeur: 1,5 à 2 kg O₂/kg DBO5 en faible charge avec nitrification.</p>
+<span class="f">SOR (conditions standard) = AOR / [α · (β·Cs,T − C) / Cs,20 · 1,024^(T−20)]</span>
+<p>α (eau usée / eau claire) ≈ 0,5 à 0,7 en fines bulles, β ≈ 0,95, C = O₂ dissous cible 1,5 à 2 mg/L. Rendement des diffuseurs fines bulles: 4 à 6 % par mètre d’immersion; aérateur de surface: 1,5 à 2,2 kg O₂/kWh.</p>
+<div class="mc" data-c="o2"></div>
+<h3>Azote et phosphore</h3>
+<ul>
+<li><b>Nitrification</b>: consomme 4,3 g O₂ et 7,14 g CaCO₃ (alcalinité) par g N-NH₄ oxydé; garder TAC &gt; 100 mg CaCO₃/L (soit 2 °f) en sortie, pH 7,2 à 8,2, âge de boue ≥ 10 à 15 j à 10 °C.</li>
+<li><b>Dénitrification</b>: restitue 3,57 g CaCO₃ et économise 2,86 g O₂ par g N-NO₃; besoin de carbone facile (DBO5/NTK ≥ 4 à 5); recirculation interne 100 à 300 % du débit.</li>
+<li><b>Déphosphatation physico-chimique</b>: FeCl₃ ou sulfate d’alumine, environ 1,5 à 2 mol de métal par mol de P éliminé (soit ≈ 1,8 à 2,7 g Fe/g P); injection en tête de bassin ou avant clarification.</li>
+<li><b>Déphosphatation biologique</b>: zone anaérobie de 0,5 à 1 h, nécessite acides gras volatils; sécurisation par réactif.</li>
+</ul>
+<div class="mc" data-c="azp"></div>
+<h2>Clarificateur</h2>
+<span class="f">Surface S = Q / Vasc   Vasc = 0,6 à 0,8 m/h à Qmoy; ≤ 1,2 à 1,5 m/h à Qp (aération prolongée)</span>
+<span class="f">Charge solide = (Q+Qr) × X / S ≤ 4 à 6 kg MES/m²/h</span>
+<span class="f">Taux de recirculation R = Qr/Q = X / (Xr − X),  avec Xr ≈ 10⁶ / IM (mg/L)</span>
+<p>Hauteur périphérique ≥ 3 m (3,5 à 4 m pour grands diamètres); pente du radier 7 à 10 %; vitesse de raclage en périphérie 2 à 3 cm/s; recirculation de 80 à 150 % du débit (pointe 200 %).</p>
+<div class="mc" data-c="clar"></div>
+<h2>Traitement des boues</h2>
+<div class="sc"><table><tr><th>Étape</th><th>Repères</th></tr>
+<tr><td>Épaississement gravitaire</td><td>Siccité 2 à 4 %; charge 25 à 40 kg MS/m²/j; temps de séjour ≥ 1 à 2 j</td></tr>
+<tr><td>Table d’égouttage / grille</td><td>Siccité 4 à 7 %; polymère 3 à 6 kg/t MS</td></tr>
+<tr><td>Centrifugeuse</td><td>Siccité 18 à 25 %; polymère 8 à 15 kg/t MS</td></tr>
+<tr><td>Filtre à bandes</td><td>Siccité 15 à 22 %; polymère 4 à 8 kg/t MS</td></tr>
+<tr><td>Filtre-presse</td><td>Siccité 28 à 40 % (avec chaux/FeCl₃); cycle 2 à 4 h</td></tr>
+<tr><td>Lits de séchage / roseaux</td><td>Charge 40 à 60 kg MS/m²/an; siccité 20 à 40 %</td></tr>
+<tr><td>Digestion anaérobie</td><td>Séjour 15 à 25 j à 35 °C; destruction des MV 40 à 50 %; biogaz 0,8 à 1 m³/kg MV détruite</td></tr></table></div>
+<span class="f">Volume de boues (m³/j) = masse de MS (kg/j) / (siccité × densité × 1000)    ex. 1 t MS à 20 % → 5 m³</span>
+<div class="mc" data-c="boue"></div>
+</section>
+
+<section id="equip" data-t="Équipements">
+<h2>Pompes, surpresseurs, réactifs</h2>
+<span class="f">Puissance hydraulique P (kW) = ρ·g·Q·HMT / 1000 = Q(m³/h) × HMT(m) / 367, puis divisée par le rendement η (0,5 à 0,75)</span>
+<span class="f">Compresseur: P ≈ débit d’air × Δp / rendement; pour 4 m d’immersion + pertes, prévoir 0,5 à 0,6 bar</span>
+<div class="mc" data-c="equip"></div>
+<div class="sc"><table><tr><th>Équipement</th><th>Règle de dimensionnement</th></tr>
+<tr><td>Poste de relèvement</td><td>N+1 pompes; vitesse en refoulement 1 à 2 m/s; temps de séjour bâche ≤ 30 min (H₂S)</td></tr>
+<tr><td>Pompe de recirculation boues</td><td>Qr = 1 à 2 × Q (débit variable); vis d’Archimède ou pompe à hélice basse HMT</td></tr>
+<tr><td>Pompe d’extraction des boues</td><td>Volume extrait selon l’âge de boue visé; concentration 6 à 10 g/L</td></tr>
+<tr><td>Brasseur / agitateur</td><td>Puissance 2 à 5 W/m³ (zone anoxie, 3 à 8 W/m³ si boues denses)</td></tr>
+<tr><td>Surpresseurs</td><td>Secours 100 % pour N−1; variation de vitesse asservie à l’O₂ dissous</td></tr>
+<tr><td>Cuve de réactif (FeCl₃)</td><td>Autonomie ≥ 15 j; rétention 100 % du volume; pompe doseuse asservie au débit</td></tr>
+<tr><td>Préparation de polymère</td><td>Solution mère 0,3 à 0,5 %, maturation 45 à 60 min, dilution à 0,05 à 0,1 % avant injection</td></tr>
+<tr><td>Désinfection UV</td><td>Dose ≥ 400 J/m² selon transmittance; MES &lt; 15 mg/L en entrée</td></tr>
+<tr><td>Débitmètre / sondes</td><td>Débit entrée-sortie, O₂, redox, NH₄/NO₃, niveaux; étalonnage selon le fournisseur</td></tr></table></div>
+</section>
+
+<section id="labo" data-t="Analyses labo">
+<h2>Paramètres et fréquence d’interprétation</h2>
+<div class="sc"><table><tr><th>Analyse</th><th>Méthode</th><th>Ce qu’on en tire</th></tr>
+<tr><td>MES</td><td>NF EN 872</td><td>Charge entrée, performance de clarification</td></tr>
+<tr><td>DBO5</td><td>NF EN 1899</td><td>Charge organique biodégradable, Cm</td></tr>
+<tr><td>DCO</td><td>NF T90-101</td><td>Charge globale; DCO/DBO5 : 1,8 à 2,5 urbain, &gt; 3 = pollution peu biodégradable ou toxique</td></tr>
+<tr><td>NTK, N-NH₄, N-NO₂, N-NO₃</td><td>NF EN 25663 et colorimétrie</td><td>Nitrification: NH₄ sortie, NO₂ élevé = nitritation bloquée; NGL = NTK + NO₂ + NO₃</td></tr>
+<tr><td>Phosphore total, P-PO₄</td><td>NF EN ISO 6878</td><td>Dose de réactif, performance déphosphatation</td></tr>
+<tr><td>pH, TAC, température, conductivité</td><td>Sonde / titrimétrie</td><td>Alcalinité disponible pour la nitrification, rejets industriels, effet de salinité</td></tr>
+<tr><td>O₂ dissous, potentiel redox</td><td>Sonde</td><td>Aérobie: O₂ 1,5 à 2 mg/L; anoxie: redox −50 à +50 mV; anaérobie &lt; −150 mV</td></tr>
+<tr><td>V30 et Indice de Mohlman (IM)</td><td>Éprouvette 1 L, 30 min</td><td>IM = V30 (mL/L) / MES (g/L); 80 à 150 bon, &gt; 150 foisonnement, &lt; 80 boue dense ou floc fragile</td></tr>
+<tr><td>MVS / MES</td><td>550 °C</td><td>Boue active: 65 à 75 %; moins = sables ou minéraux, plus = boue jeune</td></tr>
+<tr><td>Siccité des boues</td><td>105 °C</td><td>Performance de déshydratation</td></tr>
+<tr><td>Examen microscopique</td><td>Observation x100 à x400</td><td>Microfaune et filaments (voir Diagnostic)</td></tr>
+<tr><td>Respirométrie / test de toxicité</td><td>Respiromètre, Microtox</td><td>Activité de la boue, inhibition par toxique</td></tr></table></div>
+<div class="mc" data-c="labo"></div>
+<h3>Bilans utiles</h3>
+<span class="f">Rendement (%) = (Centrée − Csortie) / Centrée × 100</span>
+<span class="f">Bilan 24 h: échantillons asservis au débit, conservés à 4 °C, analysés sous 24 h</span>
+<span class="f">Rapport de contrôle: comparer le bilan N (NTK entrée − NGL sortie) à la boue extraite (≈ 5 à 7 % de N dans les MVS)</span>
+</section>
+
+<section id="diag" data-t="Diagnostic">
+<h2>Interpréter un dysfonctionnement</h2>
+<div class="sc"><table><tr><th>Symptôme</th><th>Causes probables</th><th>Vérifications et actions</th></tr>
+<tr><td>Foisonnement filamenteux (IM &gt; 150, voile de boue haut)</td><td>Faible charge, O₂ bas, septicité, carence N/P, pH bas, forte teneur en graisses</td><td>Identifier au microscope (Type 021N, 0041, 1701, Thiothrix, Microthrix); corriger Cm, O₂, apport de nutriments; chlore ou peroxyde en dernier recours</td></tr>
+<tr><td>Mousses brunes épaisses (Nocardia, Microthrix)</td><td>Âge de boue très long, graisses, tensioactifs</td><td>Abaisser l’âge de boue, écrémer, améliorer le dégraissage; sélecteur en tête</td></tr>
+<tr><td>Mousse blanche et mousseuse</td><td>Boue jeune, surcharge, démarrage, détergents</td><td>Augmenter l’âge de boue, vérifier la charge entrée</td></tr>
+<tr><td>Boues qui remontent en surface (flottants)</td><td>Dénitrification dans le clarificateur (bulles N₂), boue trop âgée ou séjour long</td><td>Augmenter la recirculation, extraire plus de boue, créer une zone anoxie amont, réduire le nitrate</td></tr>
+<tr><td>MES élevées en sortie (floc fin, eau trouble)</td><td>Surcharge hydraulique, toxique, boue jeune ou trop âgée, déflocculation (pH, Fe, conductivité)</td><td>Vérifier Vasc à Qp, V30, microscope (pin-floc = vieux, flocs éclatés = toxique), poser polymère de secours</td></tr>
+<tr><td>NH₄ élevé en sortie</td><td>Âge de boue trop court, O₂ &lt; 1,5 mg/L, TAC insuffisant, température &lt; 8 °C, inhibition, pH &lt; 6,8</td><td>Augmenter MES en bassin, aération, ajouter de la base si TAC bas, chercher un toxique, tester la nitrification par respirométrie</td></tr>
+<tr><td>NO₃ élevé en sortie</td><td>Zone anoxie trop petite, manque de carbone, recirculation interne insuffisante, aération trop forte</td><td>Régler la recirculation, réduire l’O₂ dans la zone d’aération, ajouter un carbone externe (éthanol, acétate)</td></tr>
+<tr><td>P élevé en sortie</td><td>Sous-dosage de réactif, pH hors plage (optimum FeCl₃ 6,5 à 7,5), relargage dans les boues</td><td>Mesurer PO₄ avant/après, ajuster le ratio molaire, point d’injection, jar-test</td></tr>
+<tr><td>Odeurs H₂S (œuf pourri)</td><td>Septicité du réseau ou de la bâche, boues stockées, retours de filtrat</td><td>Réduire le temps de séjour, oxygéner les retours, sels de fer ou nitrate dans le réseau</td></tr>
+<tr><td>Consommation O₂ trop faible ou DBO5 sortie élevée avec O₂ correct</td><td>Toxique, pH hors plage, carence nutritive</td><td>Mesurer le taux de respiration spécifique, analyser les rejets industriels</td></tr>
+<tr><td>Déshydratation médiocre</td><td>Boue trop jeune ou trop âgée, polymère mal préparé, filaments</td><td>Contrôler le jar-test et le polymère (type, dose, maturation), siccité des épaissis</td></tr>
+<tr><td>Chute de rendement après pluie</td><td>Dilution, lessivage des boues, bassin hydrauliquement saturé</td><td>Régler la gestion des pointes (bâche, by-pass biologique), limiter la recirculation excessive</td></tr></table></div>
+<h2>Lecture de la microfaune</h2>
+<div class="sc"><table><tr><th>Organismes dominants</th><th>État de la boue</th></tr>
+<tr><td>Ciliés fixés (vorticelles), ciliés rampants</td><td class="g">Bon équilibre, boue stable</td></tr>
+<tr><td>Flagellés, amibes nues, petits ciliés nageurs</td><td class="b">Surcharge ou boue jeune, mauvaise oxygénation</td></tr>
+<tr><td>Rotifères, nématodes, tardigrades</td><td>Boue âgée, forte nitrification, faible charge</td></tr>
+<tr><td>Absence de microfaune</td><td class="b">Toxique, choc de pH, anoxie prolongée</td></tr></table></div>
+</section>
+
+<section id="calc" data-t="Calculateur">
+<h2>Calculateur de dimensionnement (boues activées)</h2>
+<p class="n">Saisissez les données d’entrée. Les résultats sont des estimations préliminaires.</p>
+<div class="calc">
+<label>Débit moyen Q (m³/j)<input id="q" type="number" value="1500"></label>
+<label>DBO5 entrée (mg/L)<input id="dbo" type="number" value="300"></label>
+<label>NTK entrée (mg/L)<input id="ntk" type="number" value="60"></label>
+<label>NGL sortie cible (mg/L)<input id="ngl" type="number" value="12"></label>
+<label>Cm visée (kg DBO5/kg MVS/j)<input id="cm" type="number" step="0.01" value="0.1"></label>
+<label>MES bassin (g/L)<input id="x" type="number" step="0.1" value="4"></label>
+<label>MVS / MES<input id="mv" type="number" step="0.01" value="0.7"></label>
+<label>Cp (coef. de pointe)<input id="cp" type="number" step="0.1" value="2"></label>
+<label>Vasc clarificateur (m/h)<input id="va" type="number" step="0.1" value="0.6"></label>
+<label>IM (mL/g)<input id="im" type="number" value="120"></label>
+</div>
+<div class="sc"><table class="res" id="out"></table></div>
+</section>
+
+</main>
+<script>
+(function(){
+var secs=document.querySelectorAll("main section"),nav=document.getElementById("tabs");
+function show(id,push){secs.forEach(function(s){s.classList.toggle("on",s.id===id)});
+nav.querySelectorAll("button").forEach(function(b){b.setAttribute("aria-selected",b.dataset.id===id)});
+if(push){try{location.hash=id}catch(e){}}}
+secs.forEach(function(s){var b=document.createElement("button");b.textContent=s.dataset.t;b.dataset.id=s.id;
+b.setAttribute("role","tab");b.onclick=function(){show(s.id,true)};nav.appendChild(b)});
+var h=(location.hash||"").slice(1);show(document.getElementById(h)?h:"bases");
+window.addEventListener("hashchange",function(){var k=location.hash.slice(1);if(document.getElementById(k))show(k)});
+function v(i){return parseFloat(document.getElementById(i).value)||0}
+function f(n,d){return n.toLocaleString("fr-FR",{maximumFractionDigits:d===undefined?1:d})}
+function calc(){
+var Q=v("q"),F=Q*v("dbo")/1000,N=Q*v("ntk")/1000,X=v("x"),MV=X*v("mv"),V=F/(v("cm")*MV),
+Qp=Q*v("cp")/24,S=Qp/ (v("va")*1.5),S2=Q/24/v("va"),Sc=Math.max(S,S2),
+Nrej=Q*v("ngl")/1000,Nass=0.05*F*0.6,Nnit=Math.max(N-Nrej-Nass,0),
+AOR=0.6*F*0.95+0.08*MV*V+4.3*Nnit-2.86*Nnit*0.6,
+Prod=0.7*F,Ab=X*V/Math.max(Prod,0.001),Xr=1e6/Math.max(v("im"),1)/1000,
+R=X/Math.max(Xr-X,0.1),EH=F/0.06;
+var rows=[["Charge DBO5 (kg/j)",f(F)],["Capacité équivalente (EH)",f(EH,0)],["Charge NTK (kg/j)",f(N)],
+["Volume du bassin V (m³)",f(V,0)],["Charge volumique Cv (kg/m³/j)",f(F/V,2)],
+["Temps de séjour hydraulique (h)",f(V/Q*24)],["Débit de pointe Qp (m³/h)",f(Qp,0)],
+["N à nitrifier (kg/j, estimation)",f(Nnit)],["Besoin d’O₂ AOR (kg O₂/j)",f(AOR,0)],
+["Production de boues estimée (kg MES/j)",f(Prod,0)],["Âge de boue (j)",f(Ab)],
+["Surface du clarificateur (m²)",f(Sc,0)],["MES de recirculation Xr (g/L)",f(Xr)],["Taux de recirculation R (Q)",f(R*100,0)+" %"]];
+document.getElementById("out").innerHTML=rows.map(function(r){return "<tr><td>"+r[0]+"</td><td>"+r[1]+"</td></tr>"}).join("")}
+document.querySelectorAll(".calc input").forEach(function(i){i.oninput=calc});calc();
+})();
+</script>
+<script>
+(function(){
+function f(n,d){return isFinite(n)?n.toLocaleString("fr-FR",{maximumFractionDigits:d===undefined?1:d}):"–"}
+var K={
+eh:{t:"Charges, équivalent-habitant et débit de pointe",i:[["q","Débit moyen (m³/j)",1500],["dbo","DBO5 (mg/L)",300],["dco","DCO (mg/L)",700],["mes","MES (mg/L)",350],["ntk","NTK (mg/L)",60],["pt","Pt (mg/L)",8],["cp","Coefficient de pointe Cp",2]],
+o:function(v){var F=v.q*v.dbo/1000,eh=F/0.06;return[["Charge DBO5 (kg/j)",f(F)],["Charge DCO (kg/j)",f(v.q*v.dco/1000)],["Charge MES (kg/j)",f(v.q*v.mes/1000)],["Charge NTK (kg/j)",f(v.q*v.ntk/1000)],["Charge Pt (kg/j)",f(v.q*v.pt/1000,2)],["Capacité sur DBO5 (EH)",f(eh,0)],["Capacité sur DCO (EH)",f(v.q*v.dco/120,0)],["Volume par EH (L/EH/j)",f(v.q*1000/eh,0)],["Débit de pointe Qp (m³/h)",f(v.q*v.cp/24,0)],["Débit de pointe Qp (L/s)",f(v.q*v.cp/86.4)]]}},
+rend:{t:"Rendement et conformité du rejet",i:[["ce","Concentration entrée (mg/L)",300],["cs","Concentration sortie (mg/L)",15],["cmax","Valeur maximale autorisée (mg/L)",25],["rmin","Rendement minimal (%)",80]],
+o:function(v){var r=(v.ce-v.cs)/v.ce*100,ok=v.cs<=v.cmax||r>=v.rmin;return[["Rendement (%)",f(r)],["Conformité (concentration ou rendement)",ok?"<span class=g>Conforme</span>":"<span class=b>Non conforme</span>"]]}},
+pre:{t:"Dégrilleur et dessableur-déshuileur",i:[["qp","Débit de pointe Qp (m³/h)",150],["v","Vitesse entre barreaux (m/s)",0.8],["col","Coefficient de colmatage",0.6],["qm","Débit moyen (m³/h)",65],["ts","Temps de séjour dessableur (min)",12],["va","Vitesse ascensionnelle (m/h)",12],["air","Air injecté (m³/m³ d’eau)",1.2]],
+o:function(v){var V=v.qm*v.ts/60;return[["Section de la grille (m²)",f(v.qp/3600/(v.v*v.col),2)],["Volume du dessableur (m³)",f(V)],["Surface du dessableur (m²)",f(v.qm/v.va)],["Temps de séjour à Qp (min)",f(V/v.qp*60)],["Débit d’air (m³/h)",f(v.air*v.qm,0)]]}},
+prim:{t:"Décanteur primaire",i:[["qm","Débit moyen (m³/h)",65],["qp","Débit de pointe (m³/h)",150],["va","Vitesse ascensionnelle Vasc (m/h)",1.5],["ts","Temps de séjour (h)",2]],
+o:function(v){var S=v.qm/v.va,V=v.qm*v.ts;return[["Surface (m²)",f(S)],["Diamètre (m)",f(Math.sqrt(4*S/Math.PI))],["Volume (m³)",f(V)],["Hauteur d’eau (m)",f(V/S)],["Vasc à Qp (m/h, ≤ 3)",f(v.qp/S)]]}},
+bio:{t:"Charges, âge de boue et régime du bassin biologique",i:[["F","Charge DBO5 (kg/j)",450],["V","Volume du bassin (m³)",1600],["x","MES du bassin (g/L)",4],["mv","MVS / MES",0.7],["be","Boues extraites (kg MES/j)",300],["mp","MES perdues au rejet (kg/j)",20]],
+o:function(v){var cm=v.F/(v.x*v.mv*v.V),rg=cm>1?"Forte charge":cm>0.2?"Moyenne charge":cm>0.07?"Faible charge":"Aération prolongée";return[["Charge massique Cm (kg DBO5/kg MVS/j)",f(cm,3)],["Charge volumique Cv (kg DBO5/m³/j)",f(v.F/v.V,2)],["Stock de boue (kg MES)",f(v.x*v.V,0)],["Âge de boue (j)",f(v.x*v.V/(v.be+v.mp))],["Régime",rg]]}},
+o2:{t:"Besoin en oxygène AOR, SOR et puissance d’aération",i:[["de","DBO5 éliminée (kg/j)",430],["a","a’ (kg O₂/kg DBO5)",0.55],["b","b’ (kg O₂/kg MVS/j)",0.08],["mvs","MVS dans le bassin (kg)",4500],["nn","N nitrifié (kg/j)",20],["nd","N dénitrifié (kg/j)",12],["al","α",0.6],["be","β",0.95],["cs","Cs,T (mg/L)",10.1],["c","O₂ dissous C (mg/L)",2],["t","Température (°C)",15],["r","Rendement (kg O₂/kWh, conditions standard)",4]],
+o:function(v){var A=v.a*v.de+v.b*v.mvs+4.3*v.nn-2.86*v.nd,k=v.al*(v.be*v.cs-v.c)/9.09*Math.pow(1.024,v.t-20),S=A/k,P=S/24/v.r;return[["AOR (kg O₂/j)",f(A,0)],["AOR (kg O₂/h)",f(A/24)],["Facteur de correction",f(k,2)],["SOR (kg O₂/j)",f(S,0)],["Puissance d’aération (kW)",f(P)],["Énergie (kWh/kg DBO5 éliminée)",f(P*24/v.de,2)]]}},
+azp:{t:"Alcalinité et dose de FeCl₃",i:[["nn","N nitrifié (kg/j)",20],["nd","N dénitrifié (kg/j)",12],["q","Débit (m³/j)",1500],["tac","TAC entrée (°f)",25],["p","P à éliminer (kg/j)",6],["r","Ratio Fe/P (mol/mol)",1.8],["fe","Fe dans la solution (kg/L)",0.195],["j","Autonomie de stockage (j)",15]],
+o:function(v){var n=7.14*v.nn-3.57*v.nd,fe=v.p*v.r*55.85/30.97,L=fe/v.fe;return[["Alcalinité consommée nette (kg CaCO₃/j)",f(n)],["TAC de sortie estimé (°f)",f(v.tac-n/v.q*100)],["Fe à injecter (kg/j)",f(fe)],["Solution de FeCl₃ (L/j)",f(L)],["Volume de stockage (m³)",f(L*v.j/1000)]]}},
+clar:{t:"Clarificateur et recirculation",i:[["qm","Débit moyen (m³/h)",62.5],["qp","Débit de pointe (m³/h)",125],["vm","Vasc à Qmoy (m/h)",0.6],["vp","Vasc à Qp (m/h)",1.2],["R","Recirculation (% de Qmoy)",100],["x","MES du bassin (g/L)",4],["im","IM (mL/g)",120]],
+o:function(v){var S=Math.max(v.qm/v.vm,v.qp/v.vp),cs=(v.qp+v.R/100*v.qm)*v.x/S,xr=1e3/v.im;return[["Surface (m²)",f(S,0)],["Diamètre (m)",f(Math.sqrt(4*S/Math.PI))],["Charge solide à Qp (kg MES/m²/h)",f(cs,2)+(cs<=6?" <span class=g>OK</span>":" <span class=b>trop élevée</span>")],["MES de recirculation Xr (g/L)",f(xr)],["Recirculation théorique R (% de Q)",f(v.x/Math.max(xr-v.x,0.1)*100,0)],["Débit de recirculation (m³/h)",f(v.R/100*v.qm)]]}},
+boue:{t:"Déshydratation et consommation de polymère",i:[["ms","Boues à traiter (kg MS/j)",1000],["se","Siccité entrée (%)",1.5],["ss","Siccité sortie (%)",20],["d","Dose de polymère (kg/t MS)",8]],
+o:function(v){var g=v.ms/(v.ss*10);return[["Volume de boue à déshydrater (m³/j)",f(v.ms/(v.se*10))],["Masse de gâteau (t/j)",f(g,2)],["Volume de gâteau (m³/j, densité 1,05)",f(g/1.05,2)],["Polymère (kg/j)",f(v.d*v.ms/1000,1)],["Polymère (kg/an)",f(v.d*v.ms/1000*365,0)]]}},
+equip:{t:"Pompe, conduite, brasseur et bâche",i:[["q","Débit de pompe (m³/h)",100],["h","HMT (m)",12],["e","Rendement η",0.65],["v","Vitesse en refoulement (m/s)",1.5],["vb","Volume du bassin à brasser (m³)",400],["w","Puissance de brassage (W/m³)",3],["n","Démarrages maximum (/h)",6]],
+o:function(v){var P=v.q*v.h/367;return[["Puissance hydraulique (kW)",f(P,2)],["Puissance absorbée (kW)",f(P/v.e,2)],["Diamètre de conduite calculé (mm)",f(Math.sqrt(4*v.q/3600/(Math.PI*v.v))*1000,0)],["Puissance du brasseur (kW)",f(v.vb*v.w/1000,2)],["Volume utile de la bâche (m³)",f(v.q/(4*v.n),1)]]}},
+labo:{t:"Interpréter les résultats de laboratoire",i:[["v30","V30 (mL/L)",400],["mes","MES (g/L)",3.5],["mvs","MVS (g/L)",2.5],["dco","DCO (mg/L)",600],["dbo","DBO5 (mg/L)",280]],
+o:function(v){var im=v.v30/v.mes,m=v.mvs/v.mes*100,r=v.dco/v.dbo;return[["Indice de Mohlman (mL/g)",f(im,0)+" — "+(im<80?"boue dense, floc fragile":im<=150?"bonne décantabilité":"foisonnement")],["MVS / MES (%)",f(m,0)+" — "+(m<60?"fraction minérale élevée":m<=75?"normal":"boue jeune, très organique")],["DCO / DBO5",f(r,2)+" — "+(r<1.8?"très biodégradable":r<=2.5?"urbain typique":r<=3?"biodégradabilité réduite":"peu biodégradable, rejet industriel ou toxique")],["MES de recirculation estimées (g/L)",f(1e3/im)]]}}
+};
+document.querySelectorAll(".mc").forEach(function(el){var c=K[el.dataset.c];
+el.innerHTML="<h3>Calculer : "+c.t+"</h3><div class=\"calc\">"+c.i.map(function(a){return "<label>"+a[1]+"<input type=\"number\" step=\"any\" data-k=\""+a[0]+"\" value=\""+a[2]+"\"></label>"}).join("")+"</div><div class=\"sc\"><table class=\"res\"></table></div>";
+var ins=el.querySelectorAll("input"),tb=el.querySelector("table");
+function r(){var v={};ins.forEach(function(i){v[i.dataset.k]=parseFloat(i.value)||0});tb.innerHTML=c.o(v).map(function(x){return "<tr><td>"+x[0]+"</td><td>"+x[1]+"</td></tr>"}).join("")}
+ins.forEach(function(i){i.oninput=r});r()});
+})();
+</script>
+</body>
+</html>
