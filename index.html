@@ -1,272 +1,835 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Guide d’exploitation d’une station d’épuration</title>
-<meta name="claude:search" content="Guide de référence en français pour exploiter une station d’épuration (boues activées): calculs de charges, dimensionnement des ouvrages et équipements, analyses de laboratoire, diagnostic des dysfonctionnements. Chaque section contient des calculateurs interactifs. Aussi appelé fiche STEP ou aide-mémoire traitement des eaux usées.">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stations d’épuration de la SRM Casablanca-Settat</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&display=swap" rel="stylesheet">
+<script>
+// ---- Synchronisation avec la base serveur (SQLite). Sans serveur (fichier local), la page garde son mode 100 % navigateur. ----
+(()=>{
+const S=window.SRVSYNC={on:false,code:'',push(){},status(){}};
+window.SRMDEMO=true;
+if(!/^https?:$/.test(location.protocol))return;
+const KEYS=['srmcs_releves','srmcs_limites_sites','srmcs_equipe','srmcs_plans_action_v1','srmcs_sites_personnalises','srmcs_mesures','srmcs_courbes_site','srmcs_rapport_notes'],ARR='srmcs_sites_personnalises',BK='srmcs_sync_base';
+const hs=s=>{let a=0xdeadbeef,b=0x41c6ce57;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677)}a=Math.imul(a^a>>>16,2246822507)^Math.imul(b^b>>>13,3266489909);b=Math.imul(b^b>>>16,2246822507)^Math.imul(a^a>>>13,3266489909);return(4294967296*(2097151&b)+(a>>>0)).toString(36)};
+const J=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
+let base=J(BK)||{};
+const isO=v=>v&&typeof v==='object'&&!Array.isArray(v);
+// Les relevés simulés (simule:true) ne sont jamais envoyés à la base.
+const clean=(k,v)=>{if(k!=='srmcs_releves'||!isO(v))return v;const o={};for(const s in v)o[s]=Array.isArray(v[s])?v[s].filter(r=>!(r&&r.simule)):v[s];return o};
+function payload(){const docs={},sent={};
+for(const k of KEYS){const v=clean(k,J(k));
+if(k===ARR){if(Array.isArray(v)&&hs(JSON.stringify(v))!==base[k]){docs[k]={mode:'array',value:v};sent[k]=hs(JSON.stringify(v))}continue}
+if(!isO(v))continue;const b=base[k],ch={},del=[];
+for(const s in v)if(!b||b[s]!==hs(JSON.stringify(v[s])))ch[s]=v[s];
+if(b)for(const s in b)if(!(s in v))del.push(s);
+if(!b||Object.keys(ch).length||del.length){docs[k]={mode:'map',initial:!b,changed:ch,deleted:del};sent[k]={ch:Object.fromEntries(Object.keys(ch).map(s=>[s,hs(JSON.stringify(v[s]))])),del}}}
+return{docs,sent}}
+function commit(sent){for(const k in sent){if(k===ARR){base[k]=sent[k];continue}const b=base[k]=base[k]||{};Object.assign(b,sent[k].ch);sent[k].del.forEach(s=>delete b[s])}
+try{localStorage.setItem(BK,JSON.stringify(base))}catch(e){}}
+function xhr(m,u,b){try{const x=new XMLHttpRequest();x.open(m,u,false);x.setRequestHeader('Content-Type','application/json');if(S.code)x.setRequestHeader('X-Access-Code',S.code);x.send(b?JSON.stringify(b):null);let j=null;try{j=JSON.parse(x.responseText)}catch(e){}return{status:x.status,json:j}}catch(e){return null}}
+// --- démarrage : fusion bidirectionnelle avant que l’application ne lise ses données ---
+const hl=xhr('GET','/api/health');
+if(!hl||hl.status!==200||!hl.json||hl.json.app!=='srmcs-step')return;
+S.on=true;window.SRMDEMO=!!hl.json.demo;
+if(hl.json.auth){S.code=localStorage.getItem('srmcs_access')||''}
+let r=null;
+for(let t=0;t<4;t++){
+ if(hl.json.auth&&!S.code){S.code=(window.prompt(t?'Code d’accès refusé. Nouvel essai :':'Code d’accès de la base SRM-CS :')||'').trim();if(!S.code){S.on=false;S.denied=true;return}}
+ const p=payload();r=xhr('POST','/api/sync',{docs:p.docs});
+ if(r&&r.status===401){S.code='';localStorage.removeItem('srmcs_access');continue}
+ if(r&&r.status===200&&r.json){commit(p.sent);if(hl.json.auth)localStorage.setItem('srmcs_access',S.code);break}
+ r=null;break}
+if(!r||r.status!==200){S.on=false;S.denied=!!(r&&r.status===401);return}
+for(const k of KEYS){const d=r.json.docs[k];if(d===undefined)continue;try{localStorage.setItem(k,JSON.stringify(d))}catch(e){}
+ if(k!==ARR&&isO(d)){base[k]=Object.fromEntries(Object.keys(d).map(s=>[s,hs(JSON.stringify(d[s]))]))}else if(k===ARR)base[k]=hs(JSON.stringify(d))}
+try{localStorage.setItem(BK,JSON.stringify(base))}catch(e){}
+if(!window.SRMDEMO)try{localStorage.setItem('srmcs_demo_seed_v1','1')}catch(e){}
+// --- synchronisation au fil de l’eau ---
+let busy=false,again=false,remote=false;
+S.status=(t,warn)=>{const e=document.getElementById('srvStatus');if(e){e.textContent=t;e.style.color=warn?'#dc2626':''}const b=document.getElementById('srvRefresh');if(b)b.hidden=!remote};
+S.push=async function(ka){if(busy){again=true;return}busy=true;
+try{const p=payload();const res=await fetch('/api/sync',{method:'POST',keepalive:!!ka,headers:{'Content-Type':'application/json','X-Access-Code':S.code},body:JSON.stringify({docs:p.docs})});
+ if(res.status===401)throw Error('Code d’accès refusé');if(!res.ok)throw Error('HTTP '+res.status);
+ const j=await res.json();commit(p.sent);
+ for(const k of KEYS){const d=j.docs[k];if(d===undefined)continue;const v=clean(k,J(k));
+  if(k===ARR){if(JSON.stringify((Array.isArray(d)?d:[]).map(x=>x&&x.n).sort())!==JSON.stringify((Array.isArray(v)?v:[]).map(x=>x&&x.n).sort()))remote=true;continue}
+  if(isO(d))for(const s in d)if(!isO(v)||hs(JSON.stringify(d[s]))!==hs(JSON.stringify(v[s])))remote=true}
+ S.status('Base serveur synchronisée · '+new Date().toLocaleTimeString('fr-FR')+(remote?' · mises à jour disponibles':''))
+}catch(e){S.status('Serveur injoignable ou refusé : données conservées dans ce navigateur ('+e.message+')',true)}
+finally{busy=false;if(again){again=false;setTimeout(()=>S.push(),300)}}};
+document.addEventListener('DOMContentLoaded',()=>{S.status('Base serveur connectée');const b=document.getElementById('srvRefresh');if(b)b.onclick=()=>location.reload();S.push()});
+setInterval(()=>{if(document.visibilityState==='visible')S.push()},60000);
+window.addEventListener('online',()=>S.push());
+})();
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
-:root{--bg:#f2f6f6;--sf:#fff;--ink:#12303a;--mu:#4d6a73;--ac:#1f6f8b;--ac2:#b7791f;--bd:#c9d9dc;--ok:#2f7d4f;--ko:#b3402f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f2128;--sf:#16303a;--ink:#e3eef0;--mu:#93b0b8;--ac:#6cc0dc;--ac2:#e0b25a;--bd:#2c4c57;--ok:#6fcf97;--ko:#ff8a78}}
-:root[data-theme="dark"]{--bg:#0f2128;--sf:#16303a;--ink:#e3eef0;--mu:#93b0b8;--ac:#6cc0dc;--ac2:#e0b25a;--bd:#2c4c57;--ok:#6fcf97;--ko:#ff8a78}
-*,*::before,*::after{box-sizing:inherit}
-html{scroll-padding-top:env(safe-area-inset-top,0px)}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
-header{padding:28px 20px 8px;max-width:1000px;margin:auto}
-h1{font:700 1.9rem/1.2 Georgia,"Times New Roman",serif;margin:0 0 6px}
-header p{margin:0;color:var(--mu);max-width:70ch}
-nav{display:flex;gap:4px;overflow-x:auto;max-width:1000px;margin:16px auto 0;padding:0 20px;border-bottom:1px solid var(--bd)}
-nav button{flex:none;background:none;border:0;border-bottom:3px solid transparent;color:var(--mu);padding:10px 12px;font:inherit;font-weight:600;cursor:pointer}
-nav button[aria-selected=true]{color:var(--ac);border-color:var(--ac)}
-nav button:focus-visible,input:focus-visible{outline:2px solid var(--ac2);outline-offset:2px}
-main{max-width:1000px;margin:auto;padding:8px 20px 48px}
-section{display:none}section.on{display:block}
-h2{font:700 1.25rem/1.3 Georgia,serif;margin:28px 0 8px;color:var(--ac)}
-h3{font-size:1rem;margin:18px 0 6px}
-p,li{max-width:80ch}
-.sc{overflow-x:auto;margin:8px 0}
-table{border-collapse:collapse;width:100%;min-width:560px;background:var(--sf);font-size:.93rem}
-th,td{border:1px solid var(--bd);padding:7px 9px;text-align:left;vertical-align:top}
-th{background:color-mix(in srgb,var(--ac) 14%,var(--sf))}
-code,.f{font-family:Consolas,"Courier New",monospace;font-size:.9em}
-.f{display:block;background:var(--sf);border-left:4px solid var(--ac2);padding:8px 12px;margin:6px 0;overflow-x:auto}
-.n{color:var(--mu);font-size:.88rem}
-.calc{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin:10px 0}
-label{display:flex;flex-direction:column;font-size:.85rem;color:var(--mu);gap:3px}
-input{font:inherit;padding:7px;border:1px solid var(--bd);border-radius:6px;background:var(--sf);color:var(--ink)}
-.res td:first-child{width:62%}.res td:last-child{font-weight:700}
-.b{color:var(--ko);font-weight:600}.g{color:var(--ok);font-weight:600}
-.mc{border:1px solid var(--bd);border-left:4px solid var(--ac);border-radius:8px;background:color-mix(in srgb,var(--ac) 6%,var(--sf));padding:4px 14px 10px;margin:16px 0}.mc h3{margin:10px 0 6px;color:var(--ac)}.mc table{min-width:0}
+:root{--bg:#eef6f7;--card:#fff;--ink:#0b2a33;--mut:#55727a;--line:#d3e5e8;--acc:#007c89}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#061a21;--card:#0d2a33;--ink:#e6f6f7;--mut:#92b4bb;--line:#1d434e;--acc:#3fd0d4}}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.5 Sora,system-ui,sans-serif}
+header{padding:28px 20px;background:linear-gradient(120deg,#033b4a,#007c89,#033b4a);background-size:300% 100%;animation:flot 12s ease infinite;color:#fff}
+@keyframes flot{50%{background-position:100% 0}}
+h1{font-size:clamp(22px,4vw,38px);font-weight:800;line-height:1.15}
+#kpi{display:flex;flex-wrap:wrap;gap:28px;margin-top:16px}#kpi b{display:block;font-size:28px}
+main{max-width:1300px;margin:auto;padding:16px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+button,input{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:20px;padding:7px 14px}
+button{cursor:pointer}button[aria-pressed=true]{background:var(--acc);color:var(--bg);border-color:var(--acc)}
+input{flex:1;min-width:180px}
+.grid{display:grid;grid-template-columns:240px 1fr 320px;gap:12px}
+#map,#list,#fiche{height:480px;border-radius:14px;border:1px solid var(--line);background:var(--card)}
+#list,#fiche{overflow:auto;padding:8px}
+#list button{display:block;width:100%;text-align:left;border-radius:10px;margin-bottom:6px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px}
+.pin{border-radius:50%;border:3px solid #fff;box-shadow:0 2px 8px #0006;width:100%;height:100%}
+.pulse{animation:p 1.6s infinite}@keyframes p{0%{box-shadow:0 0 0 0 #f59e0bcc}100%{box-shadow:0 0 0 18px #f59e0b00}}
+#fiche{padding:16px}#fiche h2{font-size:20px}
+dt{color:var(--mut);font-size:12px;margin-top:10px}dd{font-weight:600}
+.pg{height:8px;background:var(--line);border-radius:8px;overflow:hidden}.pg i{display:block;height:100%;background:#f59e0b;transition:width 1s}
+a{color:var(--acc)}
+section{margin-top:22px}
+.row{display:grid;grid-template-columns:130px 1fr 90px;gap:10px;align-items:center;cursor:pointer;margin:5px 0}
+.note{color:var(--mut);font-size:12px;margin-top:18px}
+@media(max-width:950px){.grid{grid-template-columns:1fr}#map{height:420px}#list{height:220px}#fiche{height:auto}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+body::before{content:'';position:fixed;inset:0;z-index:-1;background:var(--acc);opacity:.13;-webkit-mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20width%3D%27420%27%20height%3D%27360%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%272%27%3E%0A%3Ccircle%20cx%3D%2785%27%20cy%3D%2785%27%20r%3D%2760%27/%3E%3Ccircle%20cx%3D%2785%27%20cy%3D%2785%27%20r%3D%2714%27/%3E%3Cpath%20d%3D%27M85%2085H145M25%2085h46%27/%3E%3Ctext%20x%3D%2745%27%20y%3D%27165%27%20stroke%3D%27none%27%20fill%3D%27black%27%20font-size%3D%2713%27%3EClarificateur%3C/text%3E%0A%3Cpath%20d%3D%27M200%2040h180v90H200zM200%2070h160M380%20100H220%27/%3E%3Ccircle%20cx%3D%27235%27%20cy%3D%27115%27%20r%3D%274%27/%3E%3Ccircle%20cx%3D%27265%27%20cy%3D%27105%27%20r%3D%276%27/%3E%3Ccircle%20cx%3D%27300%27%20cy%3D%27116%27%20r%3D%273%27/%3E%3Ccircle%20cx%3D%27340%27%20cy%3D%27108%27%20r%3D%275%27/%3E%3Ctext%20x%3D%27230%27%20y%3D%27150%27%20stroke%3D%27none%27%20fill%3D%27black%27%20font-size%3D%2713%27%3EBassin%20d%E2%80%99a%C3%A9ration%3C/text%3E%0A%3Cpath%20d%3D%27M30%20215l20%2080h60l20-80M45%20215v75M60%20215v80M75%20215v80M90%20215v80M105%20215v75%27/%3E%3Ctext%20x%3D%2745%27%20y%3D%27318%27%20stroke%3D%27none%27%20fill%3D%27black%27%20font-size%3D%2713%27%3ED%C3%A9grilleur%3C/text%3E%0A%3Cpath%20d%3D%27M180%20220q60-35%20120%200t90%2020q10%2060-70%2070t-150-10q-30-40%2010-80M215%20260q15-10%2030%200t30%200M290%20285q15-10%2030%200t30%200M130%20255h40l-10-7m10%207l-10%207%27/%3E%3Ctext%20x%3D%27250%27%20y%3D%27340%27%20stroke%3D%27none%27%20fill%3D%27black%27%20font-size%3D%2713%27%3ELagune%3C/text%3E%3C/svg%3E");mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20width%3D%27420%27%20height%3D%27360%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%272%27%3E%0A%3Ccircle%20cx%3D%2785%27%20cy%3D%2785%27%20r%3D%2760%27/%3E%3Ccircle%20cx%3D%2785%27%20cy%3D%2785%27%20r%3D%2714%27/%3E%3Cpath%20d%3D%27M85%2085H145M25%2085h46%27/%3E%3Ctext%20x%3D%2745%27%20y%3D%27165%27%20stroke%3D%27none%27%20fill%3D%27black%27%20font-size%3D%2713%27%3EClarificateur%3C/text%3E%0A%3Cpath%20d%3D%27M200%2040h180v90H200zM200%2070h160M380%20100H220%27/%3E%3Ccircle%20cx%3D%27235%27%20cy%3D%27115%27%20r%3D%274%27/%3E%3Ccircle%20cx%3D%27265%27%20cy%3D%27105%27%20r%3D%276%27/%3E%3Ccircle%20cx%3D%27300%27%20cy%3D%27116%27%20r%3D%273%27/%3E%3Ccircle%20cx%3D%27340%27%20cy%3D%27108%27%20r%3D%275%27/%3E%3Ctext%20x%3D%27230%27%20y%3D%27150%27%20stroke%3D%27none%27%20fill%3D%27black%27%20font-size%3D%2713%27%3EBassin%20d%E2%80%99a%C3%A9ration%3C/text%3E%0A%3Cpath%20d%3D%27M30%20215l20%2080h60l20-80M45%20215v75M60%20215v80M75%20215v80M90%20215v80M105%20215v75%27/%3E%3Ctext%20x%3D%2745%27%20y%3D%27318%27%20stroke%3D%27none%27%20fill%3D%27black%27%20font-size%3D%2713%27%3ED%C3%A9grilleur%3C/text%3E%0A%3Cpath%20d%3D%27M180%20220q60-35%20120%200t90%2020q10%2060-70%2070t-150-10q-30-40%2010-80M215%20260q15-10%2030%200t30%200M290%20285q15-10%2030%200t30%200M130%20255h40l-10-7m10%207l-10%207%27/%3E%3Ctext%20x%3D%27250%27%20y%3D%27340%27%20stroke%3D%27none%27%20fill%3D%27black%27%20font-size%3D%2713%27%3ELagune%3C/text%3E%3C/svg%3E")}
+main{max-width:1800px}.grid{grid-template-columns:260px 1fr}#map{grid-column:1/-1;order:-1;height:82vh;min-height:520px}
+#fiche{height:auto;min-height:560px}#map.full{position:fixed;inset:0;height:100%;z-index:2000;border-radius:0}
+.leg{background:var(--card);color:var(--ink);padding:10px 12px;border-radius:10px;border:1px solid var(--line);font-size:12px}
+.chain span{display:inline-block;border:1px solid var(--acc);border-radius:8px;padding:3px 8px;margin:3px}.chain span+span::before{content:'▸ ';color:var(--acc)}
+#org ul{list-style:none;padding-left:26px;border-left:2px solid var(--line)}#org>ul{border:0;padding:0}
+.card{display:inline-flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-left:5px solid var(--acc);border-radius:10px;padding:8px 12px;margin:6px 0}
+#frm{display:none;gap:8px;flex-wrap:wrap;margin:10px 0}
+@media(max-width:950px){.grid{grid-template-columns:1fr}#map{height:70vh;min-height:420px}}
+.nt{width:100%;border-collapse:collapse}.nt td,.nt th{text-align:left;padding:4px;border-bottom:1px solid var(--line);font-size:12px}.nt input{width:80px;min-width:0;padding:3px 8px}select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:20px;padding:6px 12px}
+.rf{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.rf label{font-size:12px;color:var(--mut)}.rf input{width:100%;min-width:0}.rf button{align-self:end;background:var(--acc);color:var(--bg)}
+.kp{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px}.kp b{display:block;font-size:20px}
+#gr{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px}#gr svg{width:100%;height:auto;display:block;fill:var(--ink);font-size:12px}.tw{overflow-x:auto;margin-top:10px}
+header{padding:8px 20px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 28px;animation:none}
+h1{font-size:clamp(17px,2.2vw,24px)}#kpi{margin:0 0 0 auto;gap:6px 22px}#kpi div{display:flex;align-items:baseline;gap:6px;font-size:12px}#kpi b{display:inline;font-size:19px}
+.tabs{display:flex;gap:6px;border-bottom:2px solid var(--line);margin-top:20px}.tabs button{border-radius:10px 10px 0 0;border-bottom:0;margin-bottom:-2px}.pan[hidden]{display:none}.pan{margin-top:12px}
+#org{overflow-x:auto;padding:10px 0}.tree ul{display:flex;justify-content:center;padding-top:22px;margin:0;position:relative}.tree>ul{padding-top:0}
+.tree li{list-style:none;text-align:center;position:relative;padding:22px 6px 0}.tree>ul>li{padding-top:0}
+.tree li::before,.tree li::after{content:'';position:absolute;top:0;right:50%;width:50%;height:22px;border-top:2px solid var(--acc)}.tree li::after{right:auto;left:50%;border-left:2px solid var(--acc)}
+.tree li:only-child::before,.tree li:only-child::after{display:none}.tree li:only-child{padding-top:22px}.tree li:first-child::before,.tree li:last-child::after{border:0}.tree li:last-child::before{border-right:2px solid var(--acc);border-radius:0 8px 0 0}.tree li:first-child::after{border-radius:8px 0 0 0}
+.tree>ul>li::before,.tree>ul>li::after{display:none}.tree ul ul::before{content:'';position:absolute;top:0;left:50%;height:22px;border-left:2px solid var(--acc)}
+.nd{display:inline-block;min-width:170px;background:var(--card);border:1px solid var(--line);border-top:5px solid var(--acc);border-radius:10px;padding:8px 10px;box-shadow:0 2px 8px #0002}
+.nd input.fn{width:100%;min-width:0;text-align:center;font-weight:800;border:1px dashed transparent;border-radius:6px;background:transparent;padding:2px}.nd input.fn:hover,.nd input.fn:focus{border-color:var(--acc)}
+.nd small{display:block;color:var(--mut)}.nd .ac{margin-top:4px;display:flex;gap:4px;justify-content:center}.nd .ac button{padding:1px 9px}.vac{font-style:italic}
+
+/* Extensions SRM : itinéraires, actions et configurateur intégré */
+.routebox,.actionbox{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:12px 0;color:var(--ink)}
+.routebox{display:flex;flex-wrap:wrap;gap:8px;align-items:center;position:static;z-index:1;box-shadow:0 3px 12px #0001}.routebox button,.actionbox button{background:var(--acc);color:white;border-color:var(--acc)}
+.routebox button.secondary,.actionbox button.secondary{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+#map{position:relative}.routebox b{display:inline}.routebox button{padding:7px 12px}#routeInfo{font-weight:700;color:var(--acc);min-width:220px}.actionbox h2{margin-bottom:10px}.action-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin:12px 0}.action-form label{font-size:12px;color:var(--mut);display:block}.action-form input,.action-form select,.action-form textarea{width:100%;min-width:0;margin-top:3px;border:1px solid var(--line);border-radius:8px;padding:7px;background:var(--card);color:var(--ink);font:inherit}.action-form textarea{min-height:38px}.action-table{width:100%;border-collapse:collapse;min-width:850px}.action-table th,.action-table td{padding:8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}.action-table th{font-size:12px;color:var(--mut)}.action-table td input,.action-table td select,.action-table td textarea{width:100%;min-width:90px;padding:5px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);font:inherit}.action-table td textarea{min-width:150px}.action-table .del{background:#a83232;color:#fff;padding:5px 8px}.action-scroll{overflow:auto}#
+.settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}.settings-grid label,.site-form label{display:block;font-size:12px;color:var(--mut)}.settings-grid input,.site-form input,.site-form select{display:block;width:100%;min-width:0;margin-top:4px}.site-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;background:var(--card);padding:14px;border:1px solid var(--line);border-radius:12px}.synthetic-note{padding:10px 12px;border-left:4px solid #d97706;background:#fff7ed;color:#7c2d12;border-radius:6px;margin:10px 0}.save-state{font-size:12px;color:var(--mut)}@media(max-width:950px){#map,#list,#fiche{height:auto;min-height:220px}#map{height:380px}}
+.legend-choice{display:flex;align-items:center;gap:6px;margin:5px 0;font-size:12px;cursor:pointer}.legend-choice input{width:auto;margin:0}.limits-readonly{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:6px}.limits-readonly span{background:var(--card);border:1px solid var(--line);border-radius:7px;padding:7px;font-size:12px}#fiche dl{display:grid;grid-template-columns:minmax(105px,.75fr) minmax(0,1.4fr);gap:4px 10px}#fiche dt{font-size:12px;color:var(--mut);overflow-wrap:anywhere}#fiche dd{margin:0;overflow-wrap:anywhere}.routebox label{font-size:11px;display:flex;align-items:center;gap:4px}.routebox select{max-width:180px;min-width:120px;padding:5px}.routebox{flex-wrap:wrap}@media(max-width:700px){#fiche dl{grid-template-columns:1fr 1.4fr}.routebox select{max-width:130px}}.srm-logo{width:44px;height:44px;border-radius:50%;background:#fff;border:3px solid #087c89;display:flex;align-items:center;justify-content:center;color:#087c89;font:bold 12px Arial;box-shadow:0 2px 9px #0005}.srm-logo span{display:block;text-align:center;line-height:1.05}
+
+
+/* Refonte de l’espace carte */
+.grid{display:grid!important;grid-template-columns:minmax(0,1fr) 310px!important;gap:12px;align-items:stretch}
+.map-wrap{min-width:0;position:relative}#map{height:620px!important;min-height:520px;grid-column:auto!important;order:0!important;border-radius:14px;overflow:hidden}
+#list{height:620px!important;max-height:620px;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px}
+#list button{border-radius:9px;padding:9px 10px;margin-bottom:6px;white-space:normal}
+#list button:hover{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 8%,var(--card))}
+#fiche{height:auto;min-height:0;padding:14px;background:var(--card);border:0} .fiche-details{margin-top:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}.fiche-details summary{padding:10px 14px;cursor:pointer;font-weight:700;color:var(--acc);list-style:none}.fiche-details summary::-webkit-details-marker{display:none}.fiche-details[open] summary{border-bottom:1px solid var(--line)}
+.routebox{position:absolute!important;z-index:800;top:12px;left:12px;width:min(270px,calc(100% - 24px));display:flex;flex-direction:column;align-items:stretch;gap:6px;padding:10px!important;margin:0!important;background:color-mix(in srgb,var(--card) 94%,transparent)!important;box-shadow:0 3px 14px #0003!important;border-radius:12px!important}.routebox label{display:flex;flex-direction:column;align-items:stretch;font-size:11px}.routebox select{max-width:none;width:100%;border-radius:7px}.routebox button{width:100%;border-radius:7px}.routebox #routeInfo{min-width:0;font-size:11px;line-height:1.3}
+.leg{font-size:10px!important;min-width:150px!important;padding:6px 8px!important}.legend-options{gap:2px 6px!important}.legend-choice{font-size:10px!important;margin:2px 0!important}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:18px 0 8px;border-bottom:1px solid var(--line)}.tabs button{border-radius:9px 9px 0 0;padding:9px 13px}.pan{margin-top:8px}.sub-tabs{margin-top:0}.param-sub-placeholder{padding:8px}
+.curve-settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:6px;margin:10px 0}.curve-settings label{display:flex;gap:7px;align-items:center;font-size:12px}.curve-settings input{flex:0 0 auto;min-width:0}
+.multi-graphs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.curve-card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;overflow:hidden}.curve-card h3{margin:0 0 6px;font-size:14px}.curve-card svg{width:100%;height:auto;display:block}.map-details,.records-details{margin:10px 0;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}.map-details>summary,.records-details>summary{padding:9px 13px;cursor:pointer;font-weight:700;color:var(--acc);list-style:none}.map-details>summary::-webkit-details-marker,.records-details>summary::-webkit-details-marker{display:none}.map-details[open]>summary,.records-details[open]>summary{border-bottom:1px solid var(--line)}.map-details .grid{padding:10px}.records-details .tw{padding:8px}.records-details table{margin:0}.bar label{display:flex;align-items:center;gap:6px}.bar label select{max-width:230px}#rs,#entrySite,#site,#actionSite,#limitSite{display:none!important}
+@media(max-width:1100px){.multi-graphs{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:650px){.multi-graphs{grid-template-columns:1fr}}@media(max-width:900px){.grid{grid-template-columns:1fr!important}#map{height:65vh!important;min-height:400px}#list{height:auto!important;max-height:260px} .routebox{width:210px!important;max-height:90%;overflow:auto}}
+.site-marker-label{display:flex;align-items:center;gap:5px;white-space:nowrap;pointer-events:none;text-shadow:0 1px 2px #fff,1px 0 2px #fff,-1px 0 2px #fff}.site-marker-label b{font-size:11px;color:#12303a}.site-marker-label small{display:block;font-size:9px;color:#27434a}.site-label-icon{background:transparent;border:0}
+
+#paramstep .gnav{position:sticky;top:0;z-index:6;display:flex;gap:6px;overflow-x:auto;padding:8px 0;background:var(--bg);scrollbar-width:thin}
+#paramstep .gnav button{white-space:nowrap}#paramstep .gnav button[aria-selected=true]{background:var(--acc);color:var(--bg);border-color:var(--acc)}
+#paramstep .gp{display:none}#paramstep .gp.on{display:block}#paramstep h2{font-size:20px;margin:18px 0 8px}#paramstep h3{font-size:15px;margin:14px 0 6px}
+#paramstep .sc{overflow:auto;margin:8px 0}#paramstep table{border-collapse:collapse;width:100%;min-width:520px;background:var(--card);font-size:13px}
+#paramstep th,#paramstep td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}#paramstep th{background:color-mix(in srgb,var(--acc) 14%,var(--card))}
+#paramstep .f{display:block;background:var(--card);border-left:4px solid #e8890c;padding:8px 12px;margin:7px 0;overflow:auto;font-family:Consolas,monospace;font-size:13px}#paramstep .n{color:var(--mut);font-size:12px}
+#paramstep .calc{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:9px;margin:10px 0}#paramstep .calc label{display:flex;flex-direction:column;font-size:12px;color:var(--mut);gap:3px}#paramstep .calc input{width:100%;min-width:0;border-radius:8px}
+#paramstep .mc{border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:10px;background:var(--card);padding:4px 12px 10px;margin:14px 0}#paramstep .mc h3{color:var(--acc)}#paramstep .res{min-width:0}#paramstep .res td:last-child{font-weight:700}
 </style>
 </head>
 <body>
-<header>
-<h1>Exploiter une station d’épuration</h1>
-<p>Aide-mémoire pour une station à boues activées: bases de calcul, dimensionnement, analyses et diagnostic. Les valeurs sont des ordres de grandeur usuels; elles ne remplacent ni l’arrêté préfectoral de la station ni les notes de calcul du constructeur.</p>
-</header>
-<nav role="tablist" id="tabs"></nav>
+<header><h1>Stations d’épuration SRM Casablanca-Settat</h1><div id="kpi"></div></header>
 <main>
+<div class="bar" id="filtres"><label>Site sélectionné <select id="globalSite"></select></label><input id="q" type="hidden"><details class="datamenu"><summary>💾 Données</summary><div class="menu"><button id="backupAll">Sauvegarder toutes les données</button><button id="restoreAll">Restaurer</button><button id="dbSaveNow" type="button">Enregistrer dans la base</button></div></details><span id="dbStatus" class="save-state">Base locale en préparation…</span><span id="srvStatus" class="save-state" role="status"></span><button id="srvRefresh" type="button" hidden>↻ Actualiser</button><input id="restoreFile" type="file" accept=".json" hidden></div>
+<details class="map-details" open><summary>▼ Masquer la carte et la liste des stations</summary><div class="grid"><div class="map-wrap"><div id="map"><div class="maptools"><button id="listToggle" type="button" aria-expanded="true">☰ Sites</button><button id="routeToggle" type="button" aria-expanded="true">🧭 Itinéraire</button></div><div class="routebox" id="routeBox"><b>Itinéraire</b><label>Départ <select id="routeStart"></select></label><label>Arrivée <select id="routeEnd"></select></label><button id="routeCalculate">Calculer</button><button class="secondary" id="routeReset">Effacer</button><span id="routeInfo">Choisissez deux stations.</span></div></div></div><aside id="list" aria-label="Liste des stations"></aside></div></details>
+<details class="fiche-details"><summary>▼ Afficher la fiche complète de la station sélectionnée</summary><article id="fiche" aria-live="polite"></article></details>
+<div class="tabs" role="tablist"><button role="tab" data-t="suivi" aria-selected="true">Suivi des mesures</button><button role="tab" data-t="saisie" aria-selected="false">Saisie des mesures</button><button role="tab" data-t="orgs" aria-selected="false">Organigramme</button><button role="tab" data-t="actions" aria-selected="false">Plan d’action</button><button role="tab" data-t="paramstep" aria-selected="false">Guide d’exploitation STEP</button><button role="tab" data-t="rapport" aria-selected="false">Rapport</button><button role="tab" data-t="parametrage" aria-selected="false">Paramétrage</button></div>
+<section id="rapport" class="pan" hidden><h2>Rapport de site (PDF ou Word)</h2>
+<div class="rp-form"><label>Site<select id="rpSite"></select></label><label>Du<input type="date" id="rpFrom"></label><label>Au<input type="date" id="rpTo"></label></div>
+<div class="bar rp-opts"><label><input type="checkbox" id="rpFiche" checked> Fiche station</label><label><input type="checkbox" id="rpCourbes" checked> Courbes</label><label><input type="checkbox" id="rpReleves" checked> Tableau des relevés</label><label><input type="checkbox" id="rpActions" checked> Plan d’action</label><label><input type="checkbox" id="rpEquipe"> Organigramme</label></div>
+<label class="rp-note">Commentaire général du rapport (enregistré pour ce site)<textarea id="rpNote" rows="4" placeholder="Analyse, faits marquants, recommandations…"></textarea></label>
+<div class="bar"><button id="rpView" type="button">👁 Aperçu</button><button id="rpOpen" type="button">↗ Ouvrir dans un onglet</button><button id="rpPdf" type="button">📄 Générer le PDF</button><button id="rpDoc" type="button">📝 Générer le Word</button><span id="rpMsg" class="save-state" role="status"></span></div><iframe id="rpPreview" title="Aperçu du rapport" hidden></iframe></section>
+<section id="parametrage" class="pan" hidden><div class="tabs sub-tabs"><button type="button" data-sub="reglages" aria-selected="true">Paramètres des seuils</button><button type="button" data-sub="sites" aria-selected="false">Gestion des sites</button></div><div id="paramSubContent"></div></section>
 
-<section id="bases" data-t="Bases de calcul">
-<h2>Charges et équivalent-habitant (EH)</h2>
-<div class="sc"><table><tr><th>Paramètre</th><th>Par EH et par jour</th></tr>
-<tr><td>Volume d’eau</td><td>150 L (urbain, temps sec)</td></tr>
-<tr><td>DBO5</td><td>60 g</td></tr><tr><td>DCO</td><td>120 g</td></tr><tr><td>MES</td><td>70 à 90 g</td></tr>
-<tr><td>NTK / NGL</td><td>12 à 15 g</td></tr><tr><td>Phosphore total</td><td>2 à 4 g</td></tr></table></div>
-<span class="f">Charge (kg/j) = concentration (mg/L) × débit (m³/j) / 1000</span>
-<span class="f">Capacité (EH) = charge DBO5 (kg/j) / 0,060</span>
-<span class="f">Débit de pointe Qp = Qj × Cp / 24 (Cp ≈ 1,5 à 3 selon la taille du réseau)</span>
-<span class="f">Concentration = charge / débit, donc une dilution par eaux claires parasites se lit sur le rapport charge / EH</span>
-<div class="mc" data-c="eh"></div>
-<div class="mc" data-c="rend"></div>
-<h3>Cas de figure fréquents</h3>
-<ul>
-<li><b>Eaux claires parasites</b>: débit de nuit élevé (&gt; 30 % du débit moyen) et concentrations faibles.</li>
-<li><b>Réseau unitaire par temps de pluie</b>: dimensionner les ouvrages hydrauliques à Qp ou 2 à 3 × Qmoyen, la biologie sur la charge moyenne.</li>
-<li><b>Rejets industriels</b>: vérifier DCO/DBO5, toxiques, pH, conductivité, et l’équilibre DBO5 : N : P = 100 : 5 : 1.</li>
-</ul>
-<h2>Niveaux de rejet courants</h2>
-<p class="n">Arrêté du 21 juillet 2015 (stations ≥ 2 000 EH, hors zone sensible): DBO5 25 mg/L ou 80 % d’abattement, DCO 125 mg/L ou 75 %, MES 35 mg/L ou 90 %. L’azote et le phosphore dépendent de la zone sensible et de la taille; vérifier l’arrêté de la station.</p>
-</section>
-
-<section id="ouvrages" data-t="Ouvrages">
-<h2>Prétraitement</h2>
-<div class="sc"><table><tr><th>Ouvrage</th><th>Critères de dimensionnement</th></tr>
-<tr><td>Dégrilleur</td><td>Vitesse entre barreaux 0,6 à 1 m/s à Qp; espacement 15 à 40 mm (grossier), 3 à 10 mm (fin); section = Qp / (v × coefficient de colmatage 0,5 à 0,7)</td></tr>
-<tr><td>Dessableur-déshuileur aéré</td><td>Temps de séjour 10 à 15 min à Qmoy (≥ 5 min à Qp); vitesse ascensionnelle 10 à 15 m/h à Qmoy; air 1 à 1,5 m³ par m³ d’eau; zone d’écoulement calme de déshuilage ≈ 20 % de la surface</td></tr>
-<tr><td>Bassin tampon / bâche</td><td>Volume = Qp × temps (10 à 30 min); marnage selon pompes (6 à 10 démarrages/h maximum)</td></tr></table></div>
-<div class="mc" data-c="pre"></div>
-<h2>Décantation primaire (si présente)</h2>
-<span class="f">Surface S = Q / Vasc, avec Vasc = 1,2 à 2 m/h à Qmoy (≤ 3 m/h à Qp)</span>
-<p>Temps de séjour 1,5 à 2 h; hauteur d’eau 3 à 4 m. Abattement attendu: MES 50 à 65 %, DBO5 30 à 35 %.</p>
-<div class="mc" data-c="prim"></div>
-<h2>Traitement biologique à boues activées</h2>
-<div class="sc"><table><tr><th>Régime</th><th>Cm (kg DBO5/kg MVS/j)</th><th>Cv (kg DBO5/m³/j)</th><th>Âge de boue</th><th>Usage</th></tr>
-<tr><td>Forte charge</td><td>&gt; 1</td><td>&gt; 1,5</td><td>&lt; 3 j</td><td>Abattement carbone seul</td></tr>
-<tr><td>Moyenne charge</td><td>0,2 à 0,5</td><td>0,6 à 1,5</td><td>4 à 10 j</td><td>Carbone, nitrification partielle</td></tr>
-<tr><td>Faible charge</td><td>0,07 à 0,2</td><td>0,3 à 0,6</td><td>10 à 25 j</td><td>Nitrification, stabilisation</td></tr>
-<tr><td>Aération prolongée</td><td>0,03 à 0,07</td><td>0,1 à 0,35</td><td>&gt; 20 j</td><td>Petites stations, boues stabilisées</td></tr></table></div>
-<span class="f">Cm = F / (X × V)  avec F = charge DBO5 (kg/j), X = MVS (kg/m³), V = volume du bassin (m³)</span>
-<span class="f">Volume bassin V = F / (Cm × X)       Concentration usuelle X (MES) = 3 à 5 g/L</span>
-<span class="f">Âge de boue Ab = (X × V) / (boues extraites + MES perdues au rejet), en kg MES/j</span>
-<span class="f">Production de boues ≈ 0,6 à 0,9 kg MES / kg DBO5 éliminée (plus faible en aération prolongée)</span>
-<div class="mc" data-c="bio"></div>
-<h3>Besoin en oxygène</h3>
-<span class="f">AOR = a’·DBO5 éliminée + b’·X·V + 4,3·N nitrifié − 2,86·N dénitrifié   (kg O₂/j)</span>
-<p class="n">a’ = 0,5 à 0,65; b’ = 0,05 à 0,1 kg O₂/kg MVS/j. Ordre de grandeur: 1,5 à 2 kg O₂/kg DBO5 en faible charge avec nitrification.</p>
-<span class="f">SOR (conditions standard) = AOR / [α · (β·Cs,T − C) / Cs,20 · 1,024^(T−20)]</span>
-<p>α (eau usée / eau claire) ≈ 0,5 à 0,7 en fines bulles, β ≈ 0,95, C = O₂ dissous cible 1,5 à 2 mg/L. Rendement des diffuseurs fines bulles: 4 à 6 % par mètre d’immersion; aérateur de surface: 1,5 à 2,2 kg O₂/kWh.</p>
-<div class="mc" data-c="o2"></div>
-<h3>Azote et phosphore</h3>
-<ul>
-<li><b>Nitrification</b>: consomme 4,3 g O₂ et 7,14 g CaCO₃ (alcalinité) par g N-NH₄ oxydé; garder TAC &gt; 100 mg CaCO₃/L (soit 2 °f) en sortie, pH 7,2 à 8,2, âge de boue ≥ 10 à 15 j à 10 °C.</li>
-<li><b>Dénitrification</b>: restitue 3,57 g CaCO₃ et économise 2,86 g O₂ par g N-NO₃; besoin de carbone facile (DBO5/NTK ≥ 4 à 5); recirculation interne 100 à 300 % du débit.</li>
-<li><b>Déphosphatation physico-chimique</b>: FeCl₃ ou sulfate d’alumine, environ 1,5 à 2 mol de métal par mol de P éliminé (soit ≈ 1,8 à 2,7 g Fe/g P); injection en tête de bassin ou avant clarification.</li>
-<li><b>Déphosphatation biologique</b>: zone anaérobie de 0,5 à 1 h, nécessite acides gras volatils; sécurisation par réactif.</li>
-</ul>
-<div class="mc" data-c="azp"></div>
-<h2>Clarificateur</h2>
-<span class="f">Surface S = Q / Vasc   Vasc = 0,6 à 0,8 m/h à Qmoy; ≤ 1,2 à 1,5 m/h à Qp (aération prolongée)</span>
-<span class="f">Charge solide = (Q+Qr) × X / S ≤ 4 à 6 kg MES/m²/h</span>
-<span class="f">Taux de recirculation R = Qr/Q = X / (Xr − X),  avec Xr ≈ 10⁶ / IM (mg/L)</span>
-<p>Hauteur périphérique ≥ 3 m (3,5 à 4 m pour grands diamètres); pente du radier 7 à 10 %; vitesse de raclage en périphérie 2 à 3 cm/s; recirculation de 80 à 150 % du débit (pointe 200 %).</p>
-<div class="mc" data-c="clar"></div>
-<h2>Traitement des boues</h2>
-<div class="sc"><table><tr><th>Étape</th><th>Repères</th></tr>
-<tr><td>Épaississement gravitaire</td><td>Siccité 2 à 4 %; charge 25 à 40 kg MS/m²/j; temps de séjour ≥ 1 à 2 j</td></tr>
-<tr><td>Table d’égouttage / grille</td><td>Siccité 4 à 7 %; polymère 3 à 6 kg/t MS</td></tr>
-<tr><td>Centrifugeuse</td><td>Siccité 18 à 25 %; polymère 8 à 15 kg/t MS</td></tr>
-<tr><td>Filtre à bandes</td><td>Siccité 15 à 22 %; polymère 4 à 8 kg/t MS</td></tr>
-<tr><td>Filtre-presse</td><td>Siccité 28 à 40 % (avec chaux/FeCl₃); cycle 2 à 4 h</td></tr>
-<tr><td>Lits de séchage / roseaux</td><td>Charge 40 à 60 kg MS/m²/an; siccité 20 à 40 %</td></tr>
-<tr><td>Digestion anaérobie</td><td>Séjour 15 à 25 j à 35 °C; destruction des MV 40 à 50 %; biogaz 0,8 à 1 m³/kg MV détruite</td></tr></table></div>
-<span class="f">Volume de boues (m³/j) = masse de MS (kg/j) / (siccité × densité × 1000)    ex. 1 t MS à 20 % → 5 m³</span>
-<div class="mc" data-c="boue"></div>
-</section>
-
-<section id="equip" data-t="Équipements">
-<h2>Pompes, surpresseurs, réactifs</h2>
-<span class="f">Puissance hydraulique P (kW) = ρ·g·Q·HMT / 1000 = Q(m³/h) × HMT(m) / 367, puis divisée par le rendement η (0,5 à 0,75)</span>
-<span class="f">Compresseur: P ≈ débit d’air × Δp / rendement; pour 4 m d’immersion + pertes, prévoir 0,5 à 0,6 bar</span>
-<div class="mc" data-c="equip"></div>
-<div class="sc"><table><tr><th>Équipement</th><th>Règle de dimensionnement</th></tr>
-<tr><td>Poste de relèvement</td><td>N+1 pompes; vitesse en refoulement 1 à 2 m/s; temps de séjour bâche ≤ 30 min (H₂S)</td></tr>
-<tr><td>Pompe de recirculation boues</td><td>Qr = 1 à 2 × Q (débit variable); vis d’Archimède ou pompe à hélice basse HMT</td></tr>
-<tr><td>Pompe d’extraction des boues</td><td>Volume extrait selon l’âge de boue visé; concentration 6 à 10 g/L</td></tr>
-<tr><td>Brasseur / agitateur</td><td>Puissance 2 à 5 W/m³ (zone anoxie, 3 à 8 W/m³ si boues denses)</td></tr>
-<tr><td>Surpresseurs</td><td>Secours 100 % pour N−1; variation de vitesse asservie à l’O₂ dissous</td></tr>
-<tr><td>Cuve de réactif (FeCl₃)</td><td>Autonomie ≥ 15 j; rétention 100 % du volume; pompe doseuse asservie au débit</td></tr>
-<tr><td>Préparation de polymère</td><td>Solution mère 0,3 à 0,5 %, maturation 45 à 60 min, dilution à 0,05 à 0,1 % avant injection</td></tr>
-<tr><td>Désinfection UV</td><td>Dose ≥ 400 J/m² selon transmittance; MES &lt; 15 mg/L en entrée</td></tr>
-<tr><td>Débitmètre / sondes</td><td>Débit entrée-sortie, O₂, redox, NH₄/NO₃, niveaux; étalonnage selon le fournisseur</td></tr></table></div>
-</section>
-
-<section id="labo" data-t="Analyses labo">
-<h2>Paramètres et fréquence d’interprétation</h2>
-<div class="sc"><table><tr><th>Analyse</th><th>Méthode</th><th>Ce qu’on en tire</th></tr>
-<tr><td>MES</td><td>NF EN 872</td><td>Charge entrée, performance de clarification</td></tr>
-<tr><td>DBO5</td><td>NF EN 1899</td><td>Charge organique biodégradable, Cm</td></tr>
-<tr><td>DCO</td><td>NF T90-101</td><td>Charge globale; DCO/DBO5 : 1,8 à 2,5 urbain, &gt; 3 = pollution peu biodégradable ou toxique</td></tr>
-<tr><td>NTK, N-NH₄, N-NO₂, N-NO₃</td><td>NF EN 25663 et colorimétrie</td><td>Nitrification: NH₄ sortie, NO₂ élevé = nitritation bloquée; NGL = NTK + NO₂ + NO₃</td></tr>
-<tr><td>Phosphore total, P-PO₄</td><td>NF EN ISO 6878</td><td>Dose de réactif, performance déphosphatation</td></tr>
-<tr><td>pH, TAC, température, conductivité</td><td>Sonde / titrimétrie</td><td>Alcalinité disponible pour la nitrification, rejets industriels, effet de salinité</td></tr>
-<tr><td>O₂ dissous, potentiel redox</td><td>Sonde</td><td>Aérobie: O₂ 1,5 à 2 mg/L; anoxie: redox −50 à +50 mV; anaérobie &lt; −150 mV</td></tr>
-<tr><td>V30 et Indice de Mohlman (IM)</td><td>Éprouvette 1 L, 30 min</td><td>IM = V30 (mL/L) / MES (g/L); 80 à 150 bon, &gt; 150 foisonnement, &lt; 80 boue dense ou floc fragile</td></tr>
-<tr><td>MVS / MES</td><td>550 °C</td><td>Boue active: 65 à 75 %; moins = sables ou minéraux, plus = boue jeune</td></tr>
-<tr><td>Siccité des boues</td><td>105 °C</td><td>Performance de déshydratation</td></tr>
-<tr><td>Examen microscopique</td><td>Observation x100 à x400</td><td>Microfaune et filaments (voir Diagnostic)</td></tr>
-<tr><td>Respirométrie / test de toxicité</td><td>Respiromètre, Microtox</td><td>Activité de la boue, inhibition par toxique</td></tr></table></div>
-<div class="mc" data-c="labo"></div>
-<h3>Bilans utiles</h3>
-<span class="f">Rendement (%) = (Centrée − Csortie) / Centrée × 100</span>
-<span class="f">Bilan 24 h: échantillons asservis au débit, conservés à 4 °C, analysés sous 24 h</span>
-<span class="f">Rapport de contrôle: comparer le bilan N (NTK entrée − NGL sortie) à la boue extraite (≈ 5 à 7 % de N dans les MVS)</span>
-</section>
-
-<section id="diag" data-t="Diagnostic">
-<h2>Interpréter un dysfonctionnement</h2>
-<div class="sc"><table><tr><th>Symptôme</th><th>Causes probables</th><th>Vérifications et actions</th></tr>
-<tr><td>Foisonnement filamenteux (IM &gt; 150, voile de boue haut)</td><td>Faible charge, O₂ bas, septicité, carence N/P, pH bas, forte teneur en graisses</td><td>Identifier au microscope (Type 021N, 0041, 1701, Thiothrix, Microthrix); corriger Cm, O₂, apport de nutriments; chlore ou peroxyde en dernier recours</td></tr>
-<tr><td>Mousses brunes épaisses (Nocardia, Microthrix)</td><td>Âge de boue très long, graisses, tensioactifs</td><td>Abaisser l’âge de boue, écrémer, améliorer le dégraissage; sélecteur en tête</td></tr>
-<tr><td>Mousse blanche et mousseuse</td><td>Boue jeune, surcharge, démarrage, détergents</td><td>Augmenter l’âge de boue, vérifier la charge entrée</td></tr>
-<tr><td>Boues qui remontent en surface (flottants)</td><td>Dénitrification dans le clarificateur (bulles N₂), boue trop âgée ou séjour long</td><td>Augmenter la recirculation, extraire plus de boue, créer une zone anoxie amont, réduire le nitrate</td></tr>
-<tr><td>MES élevées en sortie (floc fin, eau trouble)</td><td>Surcharge hydraulique, toxique, boue jeune ou trop âgée, déflocculation (pH, Fe, conductivité)</td><td>Vérifier Vasc à Qp, V30, microscope (pin-floc = vieux, flocs éclatés = toxique), poser polymère de secours</td></tr>
-<tr><td>NH₄ élevé en sortie</td><td>Âge de boue trop court, O₂ &lt; 1,5 mg/L, TAC insuffisant, température &lt; 8 °C, inhibition, pH &lt; 6,8</td><td>Augmenter MES en bassin, aération, ajouter de la base si TAC bas, chercher un toxique, tester la nitrification par respirométrie</td></tr>
-<tr><td>NO₃ élevé en sortie</td><td>Zone anoxie trop petite, manque de carbone, recirculation interne insuffisante, aération trop forte</td><td>Régler la recirculation, réduire l’O₂ dans la zone d’aération, ajouter un carbone externe (éthanol, acétate)</td></tr>
-<tr><td>P élevé en sortie</td><td>Sous-dosage de réactif, pH hors plage (optimum FeCl₃ 6,5 à 7,5), relargage dans les boues</td><td>Mesurer PO₄ avant/après, ajuster le ratio molaire, point d’injection, jar-test</td></tr>
-<tr><td>Odeurs H₂S (œuf pourri)</td><td>Septicité du réseau ou de la bâche, boues stockées, retours de filtrat</td><td>Réduire le temps de séjour, oxygéner les retours, sels de fer ou nitrate dans le réseau</td></tr>
-<tr><td>Consommation O₂ trop faible ou DBO5 sortie élevée avec O₂ correct</td><td>Toxique, pH hors plage, carence nutritive</td><td>Mesurer le taux de respiration spécifique, analyser les rejets industriels</td></tr>
-<tr><td>Déshydratation médiocre</td><td>Boue trop jeune ou trop âgée, polymère mal préparé, filaments</td><td>Contrôler le jar-test et le polymère (type, dose, maturation), siccité des épaissis</td></tr>
-<tr><td>Chute de rendement après pluie</td><td>Dilution, lessivage des boues, bassin hydrauliquement saturé</td><td>Régler la gestion des pointes (bâche, by-pass biologique), limiter la recirculation excessive</td></tr></table></div>
-<h2>Lecture de la microfaune</h2>
-<div class="sc"><table><tr><th>Organismes dominants</th><th>État de la boue</th></tr>
-<tr><td>Ciliés fixés (vorticelles), ciliés rampants</td><td class="g">Bon équilibre, boue stable</td></tr>
-<tr><td>Flagellés, amibes nues, petits ciliés nageurs</td><td class="b">Surcharge ou boue jeune, mauvaise oxygénation</td></tr>
-<tr><td>Rotifères, nématodes, tardigrades</td><td>Boue âgée, forte nitrification, faible charge</td></tr>
-<tr><td>Absence de microfaune</td><td class="b">Toxique, choc de pH, anoxie prolongée</td></tr></table></div>
-</section>
-
-<section id="calc" data-t="Calculateur">
-<h2>Calculateur de dimensionnement (boues activées)</h2>
-<p class="n">Saisissez les données d’entrée. Les résultats sont des estimations préliminaires.</p>
-<div class="calc">
-<label>Débit moyen Q (m³/j)<input id="q" type="number" value="1500"></label>
-<label>DBO5 entrée (mg/L)<input id="dbo" type="number" value="300"></label>
-<label>NTK entrée (mg/L)<input id="ntk" type="number" value="60"></label>
-<label>NGL sortie cible (mg/L)<input id="ngl" type="number" value="12"></label>
-<label>Cm visée (kg DBO5/kg MVS/j)<input id="cm" type="number" step="0.01" value="0.1"></label>
-<label>MES bassin (g/L)<input id="x" type="number" step="0.1" value="4"></label>
-<label>MVS / MES<input id="mv" type="number" step="0.01" value="0.7"></label>
-<label>Cp (coef. de pointe)<input id="cp" type="number" step="0.1" value="2"></label>
-<label>Vasc clarificateur (m/h)<input id="va" type="number" step="0.1" value="0.6"></label>
-<label>IM (mL/g)<input id="im" type="number" value="120"></label>
-</div>
-<div class="sc"><table class="res" id="out"></table></div>
-</section>
-
+<section id="sites" class="pan" hidden><h2>Gestion des sites</h2><p>Ajoutez une station au parc SRM-CS. Les coordonnées GPS permettent de la positionner sur la carte.</p><div class="bar"><button id="newSiteToggle">＋ Ajouter un site</button></div><form id="newSiteForm" class="site-form" hidden><label>Nom du site<input name="n" required></label><label>Adresse<input name="address" required placeholder="Adresse complète"></label><label>Province / préfecture<input name="pr" required></label><label>Procédé<input name="f" placeholder="À préciser"></label><label>Latitude<input name="lat" type="number" step="any" required></label><label>Longitude<input name="lon" type="number" step="any" required></label><label>Capacité (m³/j)<input name="q" type="number" min="0" step="any"></label><label>Statut<select name="t"><option value="j">À confirmer</option><option value="s">En service</option><option value="w">Travaux</option><option value="p">Prétraitement</option></select></label><button type="submit">Enregistrer le site</button><span class="save-state">Les coordonnées sont nécessaires pour placer le site sur la carte.</span></form></section>
+<section id="suivi" class="pan" hidden><h2 id="st">Suivi des mesures</h2>
+<select id="rs" hidden></select><div class="bar"><label>Regroupement des courbes <select id="graphPeriod"><option value="week">Semaine</option><option value="month" selected>Mois</option><option value="year">Année</option></select></label></div>
+<div id="stats" class="bar"></div><div id="gr" class="multi-graphs"></div><details class="records-details"><summary>▼ Afficher le tableau des relevés</summary><div class="tw"><table class="nt" id="tb"></table></div></details></section>
+<section id="saisie" class="pan" hidden><h2>Saisie des mesures</h2><select id="entrySite" hidden></select><div class="bar"><button id="cx">Exporter CSV (Excel)</button><button id="ci">Importer CSV</button><input type="file" id="cf" accept=".csv" hidden></div><form id="rf" class="rf"></form><p id="msg" role="status"></p></section>
+<section id="orgs" class="pan" hidden><h2 id="orgt">Organigramme du site</h2><select id="site" hidden></select><p class="note" style="margin:0 0 8px">Enregistré automatiquement dans ce navigateur. Export de l’organigramme au format PDF via la fenêtre d’impression.</p>
+<div class="bar"><button id="add">＋ Ajouter un poste racine</button><button id="tpl">Générer un organigramme type</button><button id="exp">Exporter en PDF</button><button id="imp">Importer</button><input type="file" id="file" accept=".json" hidden></div>
+<form id="frm"><input name="f" placeholder="Intitulé du poste" required><input name="n" placeholder="Nom (vide si poste vacant)"><input name="p" placeholder="Prénom"><input name="t" type="tel" placeholder="Téléphone"><button>Enregistrer</button><button type="button" id="ann">Annuler</button></form><div id="org"></div></section>
+ <section id="actions" class="pan" hidden><div class="actionbox"><h2>Plan d’action par site</h2><div class="bar"><select id="actionSite" hidden></select><button id="actionExport">Exporter les plans (JSON)</button><button id="actionImport">Importer</button><input id="actionFile" type="file" accept=".json" hidden></div><form id="actionForm" class="action-form"><label>Action<input name="action" required placeholder="Intitulé de l’action"></label><label>Qui<input name="qui" placeholder="Responsable"></label><label>Quoi<input name="quoi" placeholder="Livrable / détail"></label><label>Quand<input name="quand" type="date"></label><label>Avancement<select name="avancement"><option>À démarrer</option><option>En cours</option><option>En attente</option><option>Terminé</option></select></label><label>Commentaire<textarea name="commentaire" placeholder="Commentaire"></textarea></label><button type="submit">＋ Ajouter l’action</button></form><div class="action-scroll"><table class="action-table"><thead><tr><th>Action</th><th>Qui</th><th>Quoi</th><th>Quand</th><th>Avancement</th><th>Commentaire</th><th></th></tr></thead><tbody id="actionRows"></tbody></table></div><p class="note">Les plans sont enregistrés automatiquement pour chaque site (dans ce navigateur et, si le serveur est connecté, dans la base). Exportez régulièrement le fichier JSON pour sauvegarde ou partage.</p></div></section>
+ <section id="reglages" class="pan" hidden><h2>Seuils de conformité par station</h2><p class="note">Les seuils ci-dessous sont des paramètres de suivi modifiables. Vérifiez leur applicabilité réglementaire pour chaque rejet et chaque autorisation.</p><div class="bar"><select id="limitSite" hidden></select><button id="saveLimits">Enregistrer les seuils</button><span id="limitMsg" class="save-state"></span></div><div class="settings-grid" id="limitFields"></div><h3>Courbes à afficher pour cette station</h3><div id="curveSettings" class="curve-settings"></div><button id="saveCurves" type="button">Enregistrer les courbes</button><span id="curveMsg" class="save-state"></span></section>
+ <section id="paramstep" class="pan" hidden><h2>Guide d’exploitation d’une station d’épuration</h2><p class="note">Aide-mémoire pour une station à boues activées : calculs de charges, dimensionnement, analyses et diagnostic. Les valeurs sont des ordres de grandeur usuels ; elles ne remplacent ni l’autorisation de rejet de la station ni les notes de calcul du constructeur.</p>
+<div class="gnav" role="tablist" aria-label="Rubriques du guide"></div><div class="bar"><button id="gfill" type="button">Préremplir avec les dernières mesures du site sélectionné</button><span id="gmsg" class="save-state" role="status"></span></div><div id="gbody">
+<section id="g-bases" class="gp" data-t="Bases de calcul"><h2>Charges et équivalent-habitant (EH)</h2><div class="sc"><table><tr><th>Paramètre</th><th>Par EH et par jour</th></tr><tr><td>Volume d’eau</td><td>150 L (urbain, temps sec)</td></tr><tr><td>DBO5</td><td>60 g</td></tr><tr><td>DCO</td><td>120 g</td></tr><tr><td>MES</td><td>70 à 90 g</td></tr><tr><td>NTK / NGL</td><td>12 à 15 g</td></tr><tr><td>Phosphore total</td><td>2 à 4 g</td></tr></table></div><span class="f">Charge (kg/j) = concentration (mg/L) × débit (m³/j) / 1000</span><span class="f">Capacité (EH) = charge DBO5 (kg/j) / 0,060</span><span class="f">Débit de pointe Qp = Qj × Cp / 24 (Cp ≈ 1,5 à 3 selon la taille du réseau)</span><div class="mc" data-c="eh"></div><div class="mc" data-c="rend"></div><h2>Niveaux de rejet courants</h2><p>Au Maroc, l’arrêté conjoint n° 1607-06 du 25 juillet 2006 fixe les valeurs limites spécifiques de rejet domestique : DBO5 120 mg/L, DCO 250 mg/L, MES 150 mg/L. Les seuils applicables à une station peuvent être plus stricts (autorisation de rejet, milieu récepteur, réutilisation) : ils se règlent site par site dans Paramétrage. À titre de comparaison, la réglementation française (arrêté du 21 juillet 2015) retient notamment DBO5 25 mg/L ou 80 % d’abattement, DCO 125 mg/L ou 75 %, MES 35 mg/L ou 90 %. Les exigences en azote et phosphore dépendent de la zone sensible et de la taille de la station.</p><h3>Cas fréquents</h3><ul><li>Eaux claires parasites : débit nocturne élevé et concentrations faibles.</li><li>Réseau unitaire par temps de pluie : dimensionner l’hydraulique sur les pointes et la biologie sur la charge moyenne.</li><li>Rejets industriels : vérifier DCO/DBO5, toxiques, pH, conductivité et équilibre DBO5:N:P proche de 100:5:1.</li></ul></section>
+<section id="g-ouvrages" class="gp" data-t="Ouvrages"><h2>Prétraitement</h2><div class="sc"><table><tr><th>Ouvrage</th><th>Critères de dimensionnement</th></tr><tr><td>Dégrilleur</td><td>Vitesse entre barreaux 0,6 à 1 m/s à Qp ; espacement 15 à 40 mm (grossier), 3 à 10 mm (fin) ; section = Qp / (v × coefficient de colmatage 0,5 à 0,7).</td></tr><tr><td>Dessableur-déshuileur aéré</td><td>Temps de séjour 10 à 15 min à Qmoy ; vitesse ascensionnelle 10 à 15 m/h ; air 1 à 1,5 m³ par m³ d’eau.</td></tr><tr><td>Bassin tampon</td><td>Volume = Qp × temps (10 à 30 min) ; marnage selon les pompes.</td></tr></table></div><div class="mc" data-c="pre"></div><h2>Décantation primaire</h2><span class="f">Surface S = Q / Vasc ; Vasc = 1,2 à 2 m/h à Qmoy (≤ 3 m/h à Qp)</span><p>Temps de séjour 1,5 à 2 h ; hauteur d’eau 3 à 4 m. Abattement attendu : MES 50 à 65 %, DBO5 30 à 35 %.</p><div class="mc" data-c="prim"></div><h2>Traitement biologique à boues activées</h2><div class="sc"><table><tr><th>Régime</th><th>Cm (kg DBO5/kg MVS/j)</th><th>Cv (kg DBO5/m³/j)</th><th>Âge de boue</th><th>Usage</th></tr><tr><td>Forte charge</td><td>&gt; 1</td><td>&gt; 1,5</td><td>&lt; 3 j</td><td>Carbone seul</td></tr><tr><td>Moyenne charge</td><td>0,2 à 0,5</td><td>0,6 à 1,5</td><td>4 à 10 j</td><td>Carbone, nitrification partielle</td></tr><tr><td>Faible charge</td><td>0,07 à 0,2</td><td>0,3 à 0,6</td><td>10 à 25 j</td><td>Nitrification, stabilisation</td></tr><tr><td>Aération prolongée</td><td>0,03 à 0,07</td><td>0,1 à 0,35</td><td>&gt; 20 j</td><td>Petites stations, boues stabilisées</td></tr></table></div><span class="f">Cm = F / (X × V) ; Volume bassin V = F / (Cm × X) ; X usuel = 3 à 5 g/L</span><span class="f">Âge de boue = (X × V) / (boues extraites + MES perdues au rejet)</span><div class="mc" data-c="bio"></div><h3>Besoin en oxygène</h3><span class="f">AOR = a’·DBO5 éliminée + b’·X·V + 4,3·N nitrifié − 2,86·N dénitrifié (kg O₂/j)</span><p class="n">a’ = 0,5 à 0,65 ; b’ = 0,05 à 0,1 kg O₂/kg MVS/j. Ordre de grandeur : 1,5 à 2 kg O₂/kg DBO5 en faible charge avec nitrification.</p><div class="mc" data-c="o2"></div><h3>Azote et phosphore</h3><ul><li>Nitrification : consomme 4,3 g O₂ et 7,14 g CaCO₃ par g N-NH₄ oxydé ; viser TAC &gt; 100 mg CaCO₃/L en sortie.</li><li>Dénitrification : restitue 3,57 g CaCO₃ et économise 2,86 g O₂ par g N-NO₃ ; besoin de carbone facilement biodégradable.</li><li>Déphosphatation physico-chimique : FeCl₃ ou sulfate d’alumine, environ 1,5 à 2 mol de métal par mol de P éliminé.</li></ul><div class="mc" data-c="azp"></div><h2>Clarificateur</h2><span class="f">Surface S = Q / Vasc ; Vasc = 0,6 à 0,8 m/h à Qmoy ; ≤ 1,2 à 1,5 m/h à Qp</span><span class="f">Charge solide = (Q+Qr) × X / S ; taux de recirculation R = Qr/Q = X / (Xr − X)</span><div class="mc" data-c="clar"></div><h2>Traitement des boues</h2><div class="sc"><table><tr><th>Étape</th><th>Repères</th></tr><tr><td>Épaississement gravitaire</td><td>Siccité 2 à 4 % ; charge 25 à 40 kg MS/m²/j.</td></tr><tr><td>Centrifugeuse</td><td>Siccité 18 à 25 % ; polymère 8 à 15 kg/t MS.</td></tr><tr><td>Filtre à bandes</td><td>Siccité 15 à 22 % ; polymère 4 à 8 kg/t MS.</td></tr><tr><td>Filtre-presse</td><td>Siccité 28 à 40 % avec réactifs éventuels.</td></tr><tr><td>Digestion anaérobie</td><td>Séjour 15 à 25 j à 35 °C ; destruction des MV 40 à 50 %.</td></tr></table></div><div class="mc" data-c="boue"></div></section>
+<section id="g-equip" class="gp" data-t="Équipements"><h2>Pompes, surpresseurs et réactifs</h2><span class="f">Puissance hydraulique P (kW) = Q(m³/h) × HMT(m) / 367, puis divisée par le rendement η (0,5 à 0,75)</span><div class="mc" data-c="equip"></div><div class="sc"><table><tr><th>Équipement</th><th>Règle de dimensionnement</th></tr><tr><td>Poste de relèvement</td><td>N+1 pompes ; vitesse en refoulement 1 à 2 m/s ; temps de séjour bâche ≤ 30 min.</td></tr><tr><td>Pompe de recirculation</td><td>Qr = 1 à 2 × Q, débit variable.</td></tr><tr><td>Brasseur</td><td>Puissance 2 à 5 W/m³ en zone anoxie.</td></tr><tr><td>Surpresseurs</td><td>Secours 100 % pour N−1 ; variation de vitesse asservie à l’O₂ dissous.</td></tr><tr><td>Cuve de réactif</td><td>Autonomie ≥ 15 j ; rétention adaptée ; pompe doseuse asservie au débit.</td></tr><tr><td>Sondes</td><td>Débit entrée-sortie, O₂, redox, NH₄/NO₃, niveaux ; étalonnage selon fournisseur.</td></tr></table></div></section>
+<section id="g-labo" class="gp" data-t="Analyses labo"><h2>Paramètres et interprétation</h2><div class="sc"><table><tr><th>Analyse</th><th>Méthode / repère</th><th>Interprétation</th></tr><tr><td>MES</td><td>NF EN 872</td><td>Charge entrée, performance de clarification.</td></tr><tr><td>DBO5</td><td>NF EN ISO 5815-1 (remplace NF EN 1899)</td><td>Charge biodégradable, Cm.</td></tr><tr><td>DCO</td><td>ISO 15705 (tubes), NF T90-101 (reflux)</td><td>DCO/DBO5 : 1,8 à 2,5 urbain ; &gt; 3 peut signaler une pollution peu biodégradable ou toxique.</td></tr><tr><td>NTK, NH₄, NO₂, NO₃</td><td>NF EN 25663 et colorimétrie</td><td>Nitrification et dénitrification ; NGL = NTK + NO₂ + NO₃.</td></tr><tr><td>pH, TAC, température</td><td>Sonde / titrimétrie</td><td>Alcalinité disponible et effet des rejets industriels.</td></tr><tr><td>O₂ dissous</td><td>Sonde</td><td>Aérobie : 1,5 à 2 mg/L.</td></tr><tr><td>V30 et IM</td><td>Éprouvette 1 L, 30 min</td><td>IM = V30 (mL/L) / MES (g/L) ; 80 à 150 généralement satisfaisant.</td></tr><tr><td>MVS / MES</td><td>550 °C</td><td>Boue active : 65 à 75 %.</td></tr><tr><td>Siccité</td><td>105 °C</td><td>Performance de déshydratation.</td></tr></table></div><div class="mc" data-c="labo"></div><span class="f">Rendement (%) = (Centrée − Csortie) / Centrée × 100</span></section>
+<section id="g-diag" class="gp" data-t="Diagnostic"><h2>Interpréter un dysfonctionnement</h2><div class="sc"><table><tr><th>Symptôme</th><th>Causes probables</th><th>Vérifications et actions</th></tr><tr><td>Foisonnement filamenteux (IM &gt; 150)</td><td>Faible charge, O₂ bas, septicité, carence N/P, pH bas, graisses.</td><td>Microscope ; corriger Cm, O₂, nutriments ; traitement choc en dernier recours.</td></tr><tr><td>Mousses brunes épaisses</td><td>Âge de boue long, graisses, tensioactifs.</td><td>Abaisser l’âge de boue, écrémer, améliorer le dégraissage.</td></tr><tr><td>Boues flottantes</td><td>Dénitrification dans le clarificateur, séjour long.</td><td>Augmenter recirculation/extraction, réduire les nitrates en amont.</td></tr><tr><td>MES élevées en sortie</td><td>Surcharge hydraulique, toxique, boue jeune ou âgée.</td><td>Vérifier Vasc à Qp, V30, microscope et polymère de secours.</td></tr><tr><td>NH₄ élevé en sortie</td><td>Âge de boue court, O₂ bas, TAC insuffisant, inhibition.</td><td>Augmenter âge de boue/aération si justifié, vérifier TAC et toxiques.</td></tr><tr><td>NO₃ élevé</td><td>Zone anoxie trop petite, manque de carbone, recirculation insuffisante.</td><td>Régler recirculation et aération, vérifier carbone disponible.</td></tr><tr><td>P élevé</td><td>Sous-dosage, pH hors plage, relargage.</td><td>Mesurer PO₄, ajuster ratio et point d’injection, jar-test.</td></tr><tr><td>Odeurs H₂S</td><td>Septicité réseau/bâche, boues stockées.</td><td>Réduire temps de séjour, oxygéner les retours, vérifier les points de stagnation.</td></tr><tr><td>Déshydratation médiocre</td><td>Boue jeune/âgée, polymère mal préparé, filaments.</td><td>Jar-test, dose, maturation et siccité des épaissis.</td></tr></table></div><h2>Lecture de la microfaune</h2><ul><li>Ciliés fixés et rampants : bon équilibre, boue stable.</li><li>Flagellés et petits ciliés nageurs : surcharge ou boue jeune, mauvaise oxygénation.</li><li>Rotifères, nématodes, tardigrades : boue âgée, forte nitrification, faible charge.</li><li>Absence de microfaune : toxique, choc de pH ou anoxie prolongée.</li></ul></section>
+<section id="g-calc" class="gp" data-t="Calculateur"><h2>Calculateur de dimensionnement – boues activées</h2><p class="n">Saisissez les données d’entrée. Les résultats sont des estimations préliminaires.</p><div class="calc"><label>Débit moyen Q (m³/j)<input id="g_q" type="number" value="1500"></label><label>DBO5 entrée (mg/L)<input id="g_dbo" type="number" value="300"></label><label>NTK entrée (mg/L)<input id="g_ntk" type="number" value="60"></label><label>NGL sortie cible (mg/L)<input id="g_ngl" type="number" value="12"></label><label>Cm visée<input id="g_cm" type="number" step="0.01" value="0.1"></label><label>MES bassin (g/L)<input id="g_x" type="number" step="0.1" value="4"></label><label>MVS / MES<input id="g_mv" type="number" step="0.01" value="0.7"></label><label>Cp<input id="g_cp" type="number" step="0.1" value="2"></label><label>Vasc clarificateur (m/h)<input id="g_va" type="number" step="0.1" value="0.6"></label><label>IM (mL/g)<input id="g_im" type="number" value="120"></label></div><div class="sc"><table class="res" id="g_out"></table></div></section>
+</div></section>
+ <p class="note">Le parc annoncé est de 27 STEP et 3 stations de prétraitement (<a href="https://leseco.ma/maroc/saison-pluviale-la-srm-casablanca-settat-se-prepare.html">LesEco</a>) : toutes ne sont pas identifiées ici. Inventaire non officiel, établi le 14/12/2026 à partir de sources publiques : il peut être incomplet et certaines données sont anciennes. Les points sont placés au niveau de la localité, pas sur le site exact de la station. La SRM a aussi annoncé un programme de 13 nouvelles STEP (jusqu’à 26 millions de m³/an), dont la liste n’apparaît pas dans les sources consultées.</p>
 </main>
 <script>
-(function(){
-var secs=document.querySelectorAll("main section"),nav=document.getElementById("tabs");
-function show(id,push){secs.forEach(function(s){s.classList.toggle("on",s.id===id)});
-nav.querySelectorAll("button").forEach(function(b){b.setAttribute("aria-selected",b.dataset.id===id)});
-if(push){try{location.hash=id}catch(e){}}}
-secs.forEach(function(s){var b=document.createElement("button");b.textContent=s.dataset.t;b.dataset.id=s.id;
-b.setAttribute("role","tab");b.onclick=function(){show(s.id,true)};nav.appendChild(b)});
-var h=(location.hash||"").slice(1);show(document.getElementById(h)?h:"bases");
-window.addEventListener("hashchange",function(){var k=location.hash.slice(1);if(document.getElementById(k))show(k)});
-function v(i){return parseFloat(document.getElementById(i).value)||0}
-function f(n,d){return n.toLocaleString("fr-FR",{maximumFractionDigits:d===undefined?1:d})}
-function calc(){
-var Q=v("q"),F=Q*v("dbo")/1000,N=Q*v("ntk")/1000,X=v("x"),MV=X*v("mv"),V=F/(v("cm")*MV),
-Qp=Q*v("cp")/24,S=Qp/ (v("va")*1.5),S2=Q/24/v("va"),Sc=Math.max(S,S2),
-Nrej=Q*v("ngl")/1000,Nass=0.05*F*0.6,Nnit=Math.max(N-Nrej-Nass,0),
-AOR=0.6*F*0.95+0.08*MV*V+4.3*Nnit-2.86*Nnit*0.6,
-Prod=0.7*F,Ab=X*V/Math.max(Prod,0.001),Xr=1e6/Math.max(v("im"),1)/1000,
-R=X/Math.max(Xr-X,0.1),EH=F/0.06;
-var rows=[["Charge DBO5 (kg/j)",f(F)],["Capacité équivalente (EH)",f(EH,0)],["Charge NTK (kg/j)",f(N)],
-["Volume du bassin V (m³)",f(V,0)],["Charge volumique Cv (kg/m³/j)",f(F/V,2)],
-["Temps de séjour hydraulique (h)",f(V/Q*24)],["Débit de pointe Qp (m³/h)",f(Qp,0)],
-["N à nitrifier (kg/j, estimation)",f(Nnit)],["Besoin d’O₂ AOR (kg O₂/j)",f(AOR,0)],
-["Production de boues estimée (kg MES/j)",f(Prod,0)],["Âge de boue (j)",f(Ab)],
-["Surface du clarificateur (m²)",f(Sc,0)],["MES de recirculation Xr (g/L)",f(Xr)],["Taux de recirculation R (Q)",f(R*100,0)+" %"]];
-document.getElementById("out").innerHTML=rows.map(function(r){return "<tr><td>"+r[0]+"</td><td>"+r[1]+"</td></tr>"}).join("")}
-document.querySelectorAll(".calc input").forEach(function(i){i.oninput=calc});calc();
+const SRC={
+le:['LesEco, parc de la SRM','https://leseco.ma/maroc/saison-pluviale-la-srm-casablanca-settat-se-prepare.html'],
+rj:['RADEEJ, réalisations','https://www.radeej.ma/wp-content/uploads/2022/08/62d0251158aa3.pdf'],
+afd:['Appel d’offres 2024','https://afd.dgmarket.com/tender/82950218'],
+ch:['Challenge, 11/2026','https://www.challenge.ma/srm-casablanca-settat-de-leau-potable-a-lelectricite-les-reseaux-se-renforcent-327088/'],
+med:['La Vie éco (extension)','https://www.lavieeco.com/au-royaume/step-de-mediouna-les-travaux-dextension-avances-a-70/'],
+auj:['Aujourd’hui le Maroc','https://aujourdhui.ma/?p=360385'],
+pna:['Tableau PNA, 12/2014','https://fr.scribd.com/document/401214093/Tableau-de-Bord-PNA-Decembre-2014'],
+rad:['SRM-CS ex-RADEEC','https://www.radeec.ma/developpement-durable/'],
+prog:['Programme ex-RADEEC','https://www.radeec.ma/programme-previsionnel-3/'],
+abh:['Agence du bassin (ancien)','http://www.abhbc.com/index.php/activites/assainissement'],
+azm:['MAP, projet d’Azemmour','https://www.mapnews.ma/fr/actualites/economie/azemmour-lancement-du-projet-de-la-step'],
+oua:['Inauguration d’Oualidia','https://www.skyscrapercity.com/threads/oualidia-station-d%C3%A9puration-des-eaux-us%C3%A9es-2-500-m3-j-10-ha-38-2-mdh-realized.1484212/'],
+ben:['Thèse STEP de Benslimane','https://theses.hal.science/tel-00611149'],
+wk:['Wikipédia','https://fr.wikipedia.org/wiki/Eau_potable_et_assainissement_au_Maroc'],
+pre:['Médias24, 2023','https://medias24.com/2023/02/10/le-projet-de-step-dazemmour-realise-a-25/']};
+const T={s:['En service / recensée','#0e9aa7'],w:['Travaux en cours','#f59e0b'],p:['Prétraitement et rejet en mer','#7c5cd6'],j:['Projet ou état à confirmer','#8a9aa0']};
+// n nom, pr province, c [lat,lon], t statut, f procédé, q capacité m³/j, av avancement %, i infos, s sources
+const D=[
+{n:'Médiouna',pr:'Médiouna',c:[33.452,-7.515],t:'w',f:'Boues activées + membranes',q:3800,av:71,i:{'Capacité après extension':'7 600 m³/j','Coût de l’extension':'109 MDH TTC','Mise en service initiale':'2013 (40 000 EH, 3,5 ha avec bassin d’orage)','Extension':'Nouvelle filière boues activées, clarification, traitement tertiaire, désodorisation','Réutilisation':'Arrosage d’espaces verts à Médiouna et Casablanca'},s:['ch','med','auj']},
+{n:'Sidi Bernoussi',pr:'Casablanca',c:[33.622,-7.498],t:'p',f:'Prétraitement + émissaire marin',i:{'Capacité maximale':'11 m³/s','Émissaire':'2,2 km','Emprise':'2,8 ha','Système':'Anti-pollution du littoral Est (24 km), incluant Mohammedia'},s:['auj']},
+{n:'Mansouria',pr:'Benslimane',c:[33.752,-7.305],t:'w',f:'Traitement tertiaire prévu',av:17,i:{'Montant':'370 MDH','Réutilisation prévue':'Irrigation'},s:['ch']},
+{n:'Benslimane',pr:'Benslimane',c:[33.616,-7.121],t:'s',f:'Lagunage aéré + 4 réservoirs',q:5600,i:{'Réutilisation':'Arrosage du golf','Abattements dans les réservoirs':'DBO5 60 %, DCO 40 %, MES 48 %, coliformes 98 %','Autre capacité publiée':'5 479 m³/j'},s:['ben','wk','abh']},
+{n:'Bouznika',pr:'Benslimane',c:[33.789,-7.160],t:'s',f:'Non précisé',q:2790,i:{'Remarque':'Nouvelle STEP signalée « en finalisation » par une source ancienne : état actuel à vérifier'},s:['abh']},
+{n:'Settat',pr:'Settat',c:[33.001,-7.617],t:'s',f:'Lagunage naturel',q:13500,i:{'Mise en service':'Avril 2006','Autre capacité publiée':'17 000 m³/j','Projet':'Boues activées, filières domestique et industrielle (programme 2025)'},s:['rad','pna','wk','prog']},
+{n:'Sidi El Aïdi',pr:'Settat',c:[33.125,-7.628],t:'s',f:'Boues activées',i:{'Mise en service':'Février 2010'},s:['rad']},
+{n:'Ben Ahmed',pr:'Settat',c:[33.065,-7.248],t:'s',f:'Non précisé',q:1850,i:{},s:['abh']},
+{n:'El Gara',pr:'Berrechid',c:[33.280,-7.220],t:'s',f:'Non précisé',q:2304,i:{},s:['abh']},
+{n:'Berrechid',pr:'Berrechid',c:[33.265,-7.587],t:'s',f:'Lagunage naturel',q:16000,i:{'Autre capacité publiée':'5 248 m³/j'},s:['pna','abh']},
+{n:'Deroua',pr:'Berrechid',c:[33.418,-7.533],t:'s',f:'Lagunage naturel',q:3000,i:{'Mise en service':'Janvier 2010','Autres valeurs publiées':'2 000 et 674 m³/j','Projet':'STEP à boues activées (programme 2024)'},s:['rad','pna','prog']},
+{n:'Had Soualem',pr:'Berrechid',c:[33.422,-7.847],t:'s',f:'Lagunage naturel',q:2000,i:{'Mise en service':'Juillet 2007'},s:['rad','pna']},
+{n:'Sidi Rahal',pr:'Berrechid',c:[33.475,-7.955],t:'s',f:'Lagunage naturel',i:{'Mise en service':'Juin 2014','Projet':'STEP à boues activées (programme 2025) ; refoulement des eaux épurées'},s:['rad','prog']},
+{n:'El Jadida',pr:'El Jadida',c:[33.245,-8.500],t:'p',f:'Prétraitement + émissaire en mer',q:95040,i:{},s:['pna']},
+{n:'Azemmour',pr:'El Jadida',c:[33.287,-8.343],t:'s',f:'Boues activées',q:7500,i:{'Budget':'142,1 MDH','Emprise':'5 ha','Boues':'Séchage solaire, désodorisation','Historique':'25 % d’avancement en février 2023 ; état actuel de la STEP à confirmer','Réutilisation':'Réseau d’arrosage Azemmour – El Haouzia à 90 % (50 MDH)'},s:['azm','pre','ch']},
+{n:'Ouled Frej',pr:'El Jadida',c:[32.960,-8.225],t:'s',f:'Lagunage',q:2000,i:{},s:['pna']},
+{n:'Sidi Bennour',pr:'Sidi Bennour',c:[32.650,-8.428],t:'s',f:'Non précisé (nouvelle STEP)',i:{'État':'Nouvelle station achevée','Coût':'52 MDH'},s:['ch']},
+{n:'Zemamra',pr:'Sidi Bennour',c:[32.630,-8.700],t:'s',f:'Lagunage naturel',q:2580,i:{'Travaux':'Extension et renouvellement terminés (25 MDH)','Remarque':'La capacité indiquée date de 2014, avant ces travaux'},s:['pna','ch']},
+{n:'El Oualidia',pr:'Sidi Bennour',c:[32.733,-9.038],t:'s',f:'Lagunage aéré',q:2500,i:{'Population visée':'Environ 13 000 habitants','Emprise':'10 ha','Investissement initial':'38,2 MDH','Travaux':'Extension et renouvellement terminés (27 MDH)','Remarque':'Capacité d’origine, avant extension'},s:['oua','ch']}];
+D.push(
+{n:'Ouled Saïd',pr:'Settat',c:[32.94,-7.78],t:'s',f:'Lagunage naturel',i:{'Mise en service':'Juillet 2005','Position':'Très approximative, à vérifier'},s:['rad']},
+{n:'Loulad',pr:'Settat',c:[32.75,-7.35],t:'j',f:'Lits bactériens',i:{'État':'Réalisation programmée en 2024, achèvement non confirmé','Position':'Très approximative, à vérifier'},s:['prog']},
+{n:'Sidi Smaïl',pr:'El Jadida',c:[32.82,-8.51],t:'j',f:'Lagunage naturel',i:{'État':'Réalisation annoncée vers 2021, achèvement non confirmé'},s:['rj']},
+{n:'Bir Jdid – M’harza Sahel',pr:'El Jadida',c:[33.37,-8.01],t:'j',f:'Non précisé',i:{'État':'Station commune, appel d’offres en 2024, avancement non confirmé'},s:['afd']});
+const $=id=>document.getElementById(id),fmt=v=>v.toLocaleString('fr-FR');
+D.sort((a,b)=>a.n.localeCompare(b.n,'fr',{sensitivity:'base'}));
+let sel=D[0],map,layer;
+const visibleTypes=new Set(Object.keys(T));
+if(window.L){map=L.map('map').setView([33.05,-7.9],9);
+const esri=n=>L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/'+n+'/MapServer/tile/{z}/{y}/{x}',{attribution:'Fond de carte © Esri et contributeurs',maxZoom:18});
+const plan=esri('World_Street_Map').addTo(map);L.control.layers({'Plan':plan,'Satellite':esri('World_Imagery')}).addTo(map);layer=L.layerGroup().addTo(map);}
+else $('map').textContent='La carte nécessite une connexion internet.';
+$('q').oninput=()=>draw(true);
+function show(d,fly){sel=d;
+$('fiche').innerHTML=`<h2>${d.n}</h2><p><span class="dot" style="background:${T[d.t][1]}"></span>${T[d.t][0]}</p>`+
+(d.av?`<dl><dt>Avancement (11/2026)</dt><dd>${d.av} %</dd></dl><div class="pg"><i style="width:0"></i></div>`:'')+
+'<dl>'+Object.entries({Province:d.pr,'Procédé':d.f,'Capacité publiée':d.q?fmt(d.q)+' m³/j':d.t=='p'?'11 m³/s':'Non publiée',...d.i}).map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join('')+
+'<dt>Sources</dt>'+d.s.map(k=>`<dd><a href="${SRC[k][1]}" target="_blank" rel="noopener">${SRC[k][0]}</a></dd>`).join('')+'</dl>';
+if(d.av)setTimeout(()=>{const i=document.querySelector('.pg i');if(i)i.style.width=d.av+'%'},50);
+if(map&&fly)map.flyTo(d.c,12,{duration:1.4});}
+function draw(fit){const s=$('q').value.toLowerCase();
+const v=D.filter(d=>visibleTypes.has(d.t)&&(d.n+d.pr+d.f).toLowerCase().includes(s)).sort((a,b)=>a.n.localeCompare(b.n,'fr',{sensitivity:'base'}));
+$('list').innerHTML=v.length?'':'Aucune station. Modifiez la recherche ou le filtre.';if(layer)layer.clearLayers();
+v.forEach(d=>{const b=document.createElement('button');b.type='button';b.setAttribute('aria-label',`Afficher ${d.n}, ${d.q?fmt(d.q)+' mètres cubes par jour':'capacité non publiée'}`);b.innerHTML=`<span class="dot" style="background:${T[d.t][1]}"></span><strong>${d.n}</strong><small style="display:block;margin-left:18px;color:var(--mut)">${d.q?fmt(d.q)+' m³/j':'Capacité non publiée'}</small>`;b.onclick=()=>{show(d,true);document.querySelectorAll('#list button').forEach(x=>x.removeAttribute('aria-pressed'));b.setAttribute('aria-pressed','true')};$('list').append(b);
+if(layer){const z=d.q?Math.min(34,16+Math.sqrt(d.q)/9):18;
+L.marker(d.c,{title:d.n,icon:L.divIcon({className:'site-label-icon',iconSize:[230,Math.max(28,z+8)],iconAnchor:[z/2,Math.max(14,z/2)],html:`<div class="site-marker-label"><span class="pin ${d.t=='w'?'pulse':''}" style="background:${T[d.t][1]};width:${z}px;height:${z}px;display:inline-block;flex:0 0 ${z}px"></span><span><b>${d.n}</b><small>${d.q?fmt(d.q)+' m³/j':(d.t=='p'?'11 m³/s':'Capacité n.c.')}</small></span></div>`})}).on('click',()=>show(d,true)).addTo(layer)}});
+if(map&&fit&&v.length)map.fitBounds(v.map(d=>d.c),{padding:[30,30],maxZoom:11});const active=[...$('list').querySelectorAll('button')].find(b=>b.textContent.includes(sel?.n||''));if(active)active.setAttribute('aria-pressed','true');}
+draw(true);show(sel);
+const max=Math.max(...D.filter(d=>d.t!='p').map(d=>d.q||0));
+const chartHost=$('chart');if(chartHost){D.filter(d=>d.q&&d.t!='p').sort((a,b)=>b.q-a.q).forEach(d=>{const r=document.createElement('div');r.className='row';r.tabIndex=0;
+r.innerHTML=`<span>${d.n}</span><div class="pg"><i style="width:${d.q/max*100}%;background:var(--acc)"></i></div><b>${fmt(d.q)}</b>`;
+r.onclick=()=>{show(d,true);$('map').scrollIntoView({behavior:'smooth',block:'center'})};r.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();show(d,true);$('map').scrollIntoView({behavior:'smooth',block:'center'})}};chartHost.append(r)});}
+[[D.length,'sites recensés'],[new Set(D.map(d=>d.pr)).size,'provinces et préfectures'],[D.filter(d=>d.t=='w').length,'chantiers en cours'],[D.filter(d=>d.t!='j'&&d.f.includes('agunage')).length,'en lagunage']].forEach(([n,l])=>{
+const e=document.createElement('div'),b=document.createElement('b');e.append(b,l);$('kpi').append(e);let i=0;b.textContent=0;const t=setInterval(()=>{b.textContent=++i;if(i>=n)clearInterval(t)},60)});
+
+const PR={
+boues:['Boues activées + clarification',['Dégrillage','Dessablage-déshuilage','Bassin d’aération','Clarificateur','Rejet ou tertiaire'],'Biomasse en suspension aérée ; une partie des boues est recirculée.','Âge de boues, Cm, MVS, indice de Mohlman, O₂ dissous','85–95 %'],
+mbr:['Membranes (bioréacteur ou tertiaire)',['Tamisage fin','Biologie','Membranes','Eau réutilisable'],'La filtration membranaire retient MES et bactéries.','Flux (L/m².h), pression transmembranaire, lavages chimiques','> 95 %'],
+ln:['Lagunage naturel',['Prétraitement','Bassins anaérobies','Bassins facultatifs','Maturation'],'Épuration extensive par bactéries et algues, sans aération mécanique.','Temps de séjour, charge surfacique, curage des boues','70–85 %'],
+la:['Lagunage aéré',['Prétraitement','Lagune aérée','Lagune de décantation','Finition'],'Lagunes avec apport d’oxygène par aérateurs.','Puissance d’aération, temps de séjour, hauteur de boues','75–90 %'],
+lit:['Lits bactériens',['Prétraitement','Décanteur primaire','Lit bactérien','Clarificateur'],'Biofilm fixé sur un garnissage arrosé par l’eau.','Charge hydraulique et organique, recirculation, colmatage','70–90 %'],
+mer:['Prétraitement + émissaire marin',['Dégrillage','Dessablage-déshuilage','Tamisage','Émissaire en mer'],'Retrait des déchets, sables et graisses avant dispersion en mer ; pas de traitement biologique.','Refus de grilles, sables, graisses, débit de pointe','Faible (pas de biologie)']};
+const keys=d=>d.t=='p'?['mer']:/membranes/i.test(d.f)?['boues','mbr']:/Boues/.test(d.f)?['boues']:/naturel|^Lagunage$/.test(d.f)?['ln']:/aéré/.test(d.f)?['la']:/Lits/.test(d.f)?['lit']:[];
+let dot=100;const eh=d=>d.q&&d.t!='p'?Math.round(d.q*1000/dot/100)*100:0;
+const base=show;
+show=(d,fly)=>{base(d,fly);
+const pub=d.n=='Médiouna'?'40 000 EH (dimensionnement initial)':'Non publié';
+let x=`<dl><dt>Équivalent-habitant publié</dt><dd>${pub}</dd>`+(eh(d)?`<dt>EH estimé (capacité ÷ ${dot} L/EH/j)</dt><dd>≈ ${fmt(eh(d))} EH</dd>`:'')+'</dl>';
+const k=keys(d);x+=k.length?k.map(c=>{const[t,st,pr,ctl,r]=PR[c];return`<h3 style="margin-top:14px">${t}</h3><p class="chain">${st.map(s=>`<span>${s}</span>`).join('')}</p><p>${pr}</p><dl><dt>Paramètres à suivre</dt><dd>${ctl}</dd><dt>Abattement DBO5 typique</dt><dd>${r}</dd></dl>`}).join('')+'<p class="note">Filière type de la technologie, pas le synoptique propre à cette station.</p>':'<p class="note">Procédé non publié pour cette station.</p>';
+$('fiche').querySelector('p').insertAdjacentHTML('afterend',x);
+if(map&&fly)L.popup().setLatLng(d.c).setContent(`<b>${d.n}</b><br>${d.f}<br>${d.q?fmt(d.q)+' m³/j':'Capacité : voir fiche'}${eh(d)?' · ≈ '+fmt(eh(d))+' EH':''}<br><a href="#fiche">Fiche complète</a>`).openOn(map)};
+show(sel);
+
+if(map){const lg=L.control({position:'bottomleft'});lg.onAdd=()=>{const e=L.DomUtil.create('div','leg');e.innerHTML='<b class="leg-title" role="button" tabindex="0" aria-expanded="true">▾ Afficher les sites</b><div class="legend-options">'+Object.entries(T).map(([k,[l,c]])=>`<label class="legend-choice"><input type="checkbox" data-status="${k}" checked><span class="dot" style="background:${c}"></span><span>${l}</span></label>`).join('')+'</div>'; e.querySelectorAll('input').forEach(i=>{L.DomEvent.disableClickPropagation(i);i.onchange=()=>{i.checked?visibleTypes.add(i.dataset.status):visibleTypes.delete(i.dataset.status);draw(false)}});return e};lg.addTo(map);
+const fs=L.control({position:'topleft'});fs.onAdd=()=>{const b=L.DomUtil.create('button');b.textContent='⛶ Plein écran';L.DomEvent.on(b,'click',e=>{L.DomEvent.stop(e);$('map').classList.toggle('full');map.invalidateSize()});return b};fs.addTo(map)}
+let all={};try{const v=JSON.parse(localStorage.getItem('srmcs_equipe'));all=Array.isArray(v)?{'Équipe générale':v}:v||{}}catch(e){}
+let site=sel.n,team=[],parent=null;const F=$('frm');
+const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));queueDatabaseSave()}catch(e){}};
+// Base locale IndexedDB : copie persistante des données métier, indépendante du stockage de session.
+let dbHandle=null,dbSaveTimer=null;
+function openLocalDatabase(){return new Promise((resolve,reject)=>{if(!('indexedDB' in window)){reject(Error('IndexedDB indisponible'));return}const req=indexedDB.open('SRMCS_STEP_DATABASE',1);req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains('records'))db.createObjectStore('records',{keyPath:'key'})};req.onsuccess=()=>{dbHandle=req.result;resolve(dbHandle)};req.onerror=()=>reject(req.error)})}
+function snapshotDatabase(){const keys=['srmcs_releves','srmcs_limites_sites','srmcs_equipe','srmcs_plans_action_v1','srmcs_sites_personnalises','srmcs_mesures','srmcs_courbes_site','srmcs_rapport_notes','srmcs_demo_seed_v1'];return keys.map(key=>({key,value:localStorage.getItem(key)}))}
+function queueDatabaseSave(){clearTimeout(dbSaveTimer);dbSaveTimer=setTimeout(saveDatabaseNow,350)}
+async function saveDatabaseNow(){if(window.SRVSYNC&&SRVSYNC.on)SRVSYNC.push();try{const db=dbHandle||await openLocalDatabase();await new Promise((resolve,reject)=>{const tx=db.transaction('records','readwrite'),st=tx.objectStore('records');snapshotDatabase().forEach(x=>st.put(x));tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});const status=$('dbStatus');if(status)status.textContent='Base locale synchronisée · '+new Date().toLocaleTimeString('fr-FR')}catch(e){const status=$('dbStatus');if(status)status.textContent='Base locale indisponible : utilisez l’export JSON.'}}
+document.addEventListener('DOMContentLoaded',()=>{const b=$('dbSaveNow');if(b)b.onclick=saveDatabaseNow});
+openLocalDatabase().then(async db=>{const tx=db.transaction('records','readonly'),req=tx.objectStore('records').getAll();req.onsuccess=()=>{const saved=req.result||[];if(saved.length){let restored=false;saved.forEach(x=>{if(x.value!=null&&!localStorage.getItem(x.key)){localStorage.setItem(x.key,x.value);restored=true}});if(restored){location.reload();return}}queueDatabaseSave()}}).catch(()=>{});
+window.addEventListener('pagehide',()=>{try{if(window.SRVSYNC&&SRVSYNC.on)SRVSYNC.push(true);const db=dbHandle;if(!db)return;const tx=db.transaction('records','readwrite');snapshotDatabase().forEach(x=>tx.objectStore('records').put(x))}catch(e){}});
+const save=()=>{all[site]=team;store('srmcs_equipe',all);org()};
+const open_=id=>{editId=null;F.reset();parent=id;F.style.display='flex';F.f.focus()};
+const btn=(t,l,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=t;b.title=l;b.onclick=fn;return b};
+let editId=null;
+function tree(pid){const u=document.createElement('ul');team.filter(m=>m.parent===pid).forEach(m=>{const li=document.createElement('li'),c=document.createElement('div'),fn=document.createElement('input'),nm=document.createElement('small'),ac=document.createElement('div');
+c.className='nd';fn.className='fn';fn.value=m.f;fn.setAttribute('aria-label','Intitulé du poste');fn.title='Cliquer pour renommer le poste';
+fn.onchange=()=>{m.f=fn.value.trim()||m.f;save()};fn.onkeydown=e=>{if(e.key=='Enter')fn.blur()};
+const who=`${m.p||''} ${m.n||''}`.trim();nm.textContent=who||'Poste vacant';if(!who)nm.className='vac';
+ac.className='ac';ac.append(btn('＋','Ajouter un poste rattaché',()=>open_(m.id)),btn('✎','Modifier nom et téléphone',()=>{editId=m.id;parent=m.parent;F.style.display='flex';Object.keys(m).forEach(k=>{if(F.elements[k])F.elements[k].value=m[k]});F.f.focus()}),btn('✕','Retirer ce poste',()=>{team.forEach(x=>{if(x.parent===m.id)x.parent=m.parent});team=team.filter(x=>x!==m);save()}));
+c.append(fn,nm);if(m.t){const t=document.createElement('small');t.textContent='☎ '+m.t;c.append(t)}c.append(ac);li.append(c);const sub=tree(m.id);if(sub.children.length)li.append(sub);u.append(li)});return u}
+function org(){$('orgt').textContent='Organigramme : '+site;const r=document.createElement('div');r.className='tree';r.append(tree(null));$('org').replaceChildren(team.length?r:'Aucun poste pour ce site. Utilisez « Ajouter un poste racine » ou générez un organigramme type.')}
+function pick(n){site=n;team=all[n]||[];$('site').value=n;F.reset();F.style.display='none';org()}
+[...D.map(d=>d.n),'Équipe générale'].forEach(n=>$('site').add(new Option(n,n)));
+$('site').onchange=e=>pick(e.target.value);
+$('add').onclick=()=>open_(null);$('ann').onclick=()=>{editId=null;F.reset();F.style.display='none'};
+F.onsubmit=e=>{e.preventDefault();const v=Object.fromEntries(new FormData(F));if(editId){Object.assign(team.find(x=>x.id===editId)||{},v)}else team.push({id:Date.now(),parent,...v});editId=null;F.reset();F.style.display='none';save()};
+$('tpl').onclick=()=>{if(team.length&&!confirm('Remplacer l’organigramme de ce site par un modèle type ?'))return;const t=Date.now(),a=(i,pa,f)=>({id:t+i,parent:pa?t+pa:null,f,n:'',p:'',t:''});
+team=[a(1,0,'Responsable de site'),a(2,1,'Chef d’exploitation'),a(3,1,'Responsable laboratoire'),a(4,2,'Technicien process'),a(5,2,'Électromécanicien'),a(6,2,'Opérateurs de quart'),a(7,3,'Technicien de laboratoire')];save()};
+$('exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(all)],{type:'application/json'}));a.download='equipes-srm-cs.json';a.click()};
+$('imp').onclick=()=>$('file').click();
+$('file').onchange=async e=>{try{const v=JSON.parse(await e.target.files[0].text());if(!v||typeof v!='object')throw 0;all=Array.isArray(v)?{...all,'Équipe générale':v}:v;store('srmcs_equipe',all);pick(site)}catch(x){$('org').textContent='Fichier illisible : choisissez un export de cette page.'}};
+
+// Normes de rejet
+let mes={};try{mes=JSON.parse(localStorage.getItem('srmcs_mesures'))||{}}catch(e){}
+const LIM={DBO5:120,DCO:250,MES:150};
+let siteLimits={};try{siteLimits=JSON.parse(localStorage.getItem('srmcs_limites_sites'))||{}}catch(e){}
+const limitsFor=n=>({...{DBO5:120,DCO:250,MES:150,NTK:15,PT:2,pHmin:6,pHmax:9,rendementMin:70,debitMax:(D.find(d=>d.n===n)?.q||0)},...(siteLimits[n]||{})});
+const reuse=['Médiouna','Mansouria','Benslimane','Azemmour'];
+function normes(d){const box=document.createElement('div'),lim=limitsFor(d.n);box.innerHTML='<h3 style="margin-top:14px">Valeurs limites paramétrées</h3><div class="limits-readonly"><span>DBO5 sortie ≤ '+lim.DBO5+' mg/L</span><span>DCO sortie ≤ '+lim.DCO+' mg/L</span><span>MES sortie ≤ '+lim.MES+' mg/L</span><span>pH : '+lim.pHmin+' à '+lim.pHmax+'</span></div>';return box}
+
+const base2=show;
+show=(d,fly)=>{base2(d,fly);if($('globalSite'))$('globalSite').value=d.n;const f=$('fiche');f.querySelector('p').after(normes(d));if(d.n!=site)pick(d.n)};
+pick(sel.n);show(sel);
+
+// Suivi des mesures
+const COL=[['date','Date'],['q','Débit (m³/j)'],['dboe','DBO5 entrée'],['dbos','DBO5 sortie'],['dcoe','DCO entrée'],['dcos','DCO sortie'],['mese','MES entrée'],['mess','MES sortie'],['ntk','NTK sortie'],['pt','Pt sortie'],['ph','pH sortie']];
+let rel={};try{rel=JSON.parse(localStorage.getItem('srmcs_releves'))||{}}catch(e){}
+let rsite=sel.n;
+// Jeu de démonstration : uniquement si aucun relevé n’existe. Les lignes sont marquées comme simulées.
+const DEMO_KEY='srmcs_demo_seed_v1';
+// Démonstration : garantir 12 mois de données simulées pour chaque station,
+// même si le navigateur contient déjà des relevés ou un ancien marqueur de démo.
+let demoChanged=false;
+D.forEach((d,si)=>{
+ if(!Array.isArray(rel[d.n])) rel[d.n]=[];
+ if(window.SRMDEMO===false)return;
+ const existing=new Set(rel[d.n].filter(r=>r&&r.simule&&String(r.date||'').startsWith('2026-')).map(r=>String(r.date).slice(0,7)));
+ for(let m=0;m<12;m++){
+  const month='2026-'+String(m+1).padStart(2,'0');if(existing.has(month))continue;
+  const dt=new Date(2026,m,15),phase=(m+si)%5,scale=d.t==='p'?0.45:1;
+  const dboIn=Math.round((180+si%7*9+phase*5)*scale),dcoIn=Math.round((390+si%9*17+phase*11)*scale),mesIn=Math.round((210+si%6*13+phase*7)*scale);
+  rel[d.n].push({date:dt.toISOString().slice(0,10),q:d.q||Math.round(900+si*170),dboe:dboIn,dbos:Math.round((d.t==='p'?dboIn*.78:dboIn*.12)+phase),dcoe:dcoIn,dcos:Math.round((d.t==='p'?dcoIn*.8:dcoIn*.22)+phase*2),mese:mesIn,mess:Math.round((d.t==='p'?mesIn*.75:mesIn*.18)+phase),ntk:Math.round(18+phase*2),pt:Math.round(3+phase*.4),ph:Math.round((7.1+Math.sin(m+si)*.45)*100)/100,simule:true});
+  demoChanged=true;
+ }
+});
+if(demoChanged||!localStorage.getItem(DEMO_KEY)){try{localStorage.setItem('srmcs_releves',JSON.stringify(rel));localStorage.setItem(DEMO_KEY,'1')}catch(e){}}
+
+const num=v=>v===''||v==null||isNaN(+String(v).replace(',','.'))?null:+String(v).replace(',','.');
+const keep=()=>{try{localStorage.setItem('srmcs_releves',JSON.stringify(rel));queueDatabaseSave();return true}catch(e){return false}};
+COL.forEach(([k,l])=>{const e=document.createElement('label');e.innerHTML=`${l}<input name="${k}" ${k=='date'?'type="date" required':'type="number" step="any" min="0"'}>`;$('rf').append(e)});
+$('rf').append(btn('Enregistrer','Enregistrer le relevé',null));$('rf').lastChild.type='submit';
+const rd=(r,a,b)=>r[a]>0&&r[b]!=null?(1-r[b]/r[a])*100:null;
+const G={DBO5:{u:'mg/L',s:[['Entrée',r=>r.dboe],['Sortie',r=>r.dbos]],lim:120},DCO:{u:'mg/L',s:[['Entrée',r=>r.dcoe],['Sortie',r=>r.dcos]],lim:250},MES:{u:'mg/L',s:[['Entrée',r=>r.mese],['Sortie',r=>r.mess]],lim:150},
+'Rendements':{u:'%',s:[['DBO5',r=>rd(r,'dboe','dbos')],['DCO',r=>rd(r,'dcoe','dcos')],['MES',r=>rd(r,'mese','mess')]]},
+'Débit':{u:'m³/j',s:[['Débit',r=>r.q]],cap:true},
+'Charge DBO5 entrante':{u:'kg/j',s:[['Charge',r=>r.q!=null&&r.dboe!=null?r.q*r.dboe/1000:null]]},
+'EH réel (60 g DBO5/EH/j)':{u:'EH',s:[['EH',r=>r.q!=null&&r.dboe!=null?r.q*r.dboe/60:null]]},
+'Rapport DCO/DBO5 entrée':{u:'',s:[['DCO/DBO5',r=>r.dboe>0&&r.dcoe!=null?r.dcoe/r.dboe:null]]},
+'Azote et phosphore':{u:'mg/L',s:[['NTK',r=>r.ntk],['Pt',r=>r.pt]]},'pH':{u:'',s:[['pH',r=>r.ph]]}};
+
+let curvePrefs={};try{curvePrefs=JSON.parse(localStorage.getItem('srmcs_courbes_site'))||{}}catch(e){}
+const CL=['#e8890c','#0e9aa7','#7c5cd6'],f1=v=>v==null?'–':(Math.round(v*10)/10).toLocaleString('fr-FR');
+function graph(rows){
+ const host=$('gr');host.innerHTML='';
+ const period=$('graphPeriod')?.value||'month';
+ const valid=rows.filter(r=>r.date&&/^\d{4}-\d{2}-\d{2}$/.test(r.date)).slice().sort((a,b)=>a.date.localeCompare(b.date));
+ let agg=[];
+ if(valid.length){
+  const latest=valid[valid.length-1],dt=new Date(latest.date+'T00:00:00Z');
+  let filtered;
+  if(period==='week'){
+   const day=(dt.getUTCDay()+6)%7,start=new Date(dt);start.setUTCDate(dt.getUTCDate()-day);const finish=new Date(start);finish.setUTCDate(start.getUTCDate()+7);
+   filtered=valid.filter(r=>{const x=new Date(r.date+'T00:00:00Z');return x>=start&&x<finish});
+  }else if(period==='month'){
+   const y=dt.getUTCFullYear(),m=dt.getUTCMonth();filtered=valid.filter(r=>{const x=new Date(r.date+'T00:00:00Z');return x.getUTCFullYear()===y&&x.getUTCMonth()===m});
+  }else{const y=dt.getUTCFullYear();filtered=valid.filter(r=>new Date(r.date+'T00:00:00Z').getUTCFullYear()===y)}
+  agg=filtered.map(r=>({...r,_label:new Date(r.date+'T00:00:00Z').toLocaleDateString('fr-FR',{timeZone:'UTC',day:'2-digit',month:'2-digit',year:'2-digit'})}));
+ }
+ const selected=(curvePrefs[rsite]&&curvePrefs[rsite].length?curvePrefs[rsite]:Object.keys(G));
+ selected.forEach((key)=>{const g=G[key];if(!g)return;const d=D.find(x=>x.n===rsite),ls=limitsFor(rsite),lim=key==='pH'?null:key==='Débit'?(d&&d.q):key==='DBO5'?ls.DBO5:key==='DCO'?ls.DCO:key==='MES'?ls.MES:(g.lim||null);
+ const vals=g.s.flatMap(([,fn])=>agg.map(fn)).filter(v=>v!=null&&Number.isFinite(+v));if(!vals.length)return;
+ const max=key==='pH'?14:Math.max(...vals,lim||0)*1.1||1,x=i=>agg.length>1?60+i/(agg.length-1)*820:470,y=v=>300-v/max*270;
+ let svg='<svg viewBox="0 0 900 350" role="img" aria-label="'+key+'">';for(let i=0;i<=4;i++){const v=max*i/4;svg+=`<path d="M60 ${y(v)}H880" stroke="var(--line)"/><text x="52" y="${y(v)+4}" text-anchor="end" font-size="12">${f1(v)}</text>`}
+ if(lim)svg+=`<path d="M60 ${y(lim)}H880" stroke="#dc2626" stroke-width="2" stroke-dasharray="8 6"/>`;
+ if(key==='pH')svg+=`<path d="M60 ${y(ls.pHmin)}H880 M60 ${y(ls.pHmax)}H880" stroke="#dc2626" stroke-width="2" stroke-dasharray="7 5"/>`;
+ g.s.forEach(([name,fn],k)=>{const pts=agg.map((r,i)=>[i,fn(r)]).filter(a=>a[1]!=null&&Number.isFinite(+a[1])),col=CL[k%CL.length];svg+=`<polyline fill="none" stroke="${col}" stroke-width="2.5" points="${pts.map(([i,v])=>x(i)+','+y(v)).join(' ')}"/>`+pts.map(([i,v])=>`<circle cx="${x(i)}" cy="${y(v)}" r="3.5" fill="${col}"><title>${agg[i]._label} : ${f1(v)} ${g.u}</title></circle>`).join('')+`<circle cx="${75+k*180}" cy="14" r="5" fill="${col}"/><text x="${85+k*180}" y="18" font-size="12">${name}</text>`});
+ if(agg.length){svg+=`<text x="60" y="330" font-size="12">${agg[0]._label}</text>`;if(agg.length>1)svg+=`<text x="880" y="330" text-anchor="end" font-size="12">${agg[agg.length-1]._label}</text>`;}
+ svg+='</svg>';const card=document.createElement('div');card.className='curve-card';const h=document.createElement('h3');h.textContent=key+' ('+g.u+')';card.append(h);card.insertAdjacentHTML('beforeend',svg);host.append(card);
+ });if(!host.children.length)host.textContent='Aucune donnée disponible pour les courbes sélectionnées.';
+}
+function view(){const rows=rel[rsite]||[];$('st').textContent='Suivi des mesures : '+rsite;$('rs').value=rsite;if($('entrySite'))$('entrySite').value=rsite;
+const rate=(k,l)=>{const v=rows.filter(r=>r[k]!=null);return v.length?Math.round(v.filter(r=>r[k]<=l).length/v.length*100)+' %':'–'};
+const moy=(a,b)=>{const v=rows.map(r=>rd(r,a,b)).filter(v=>v!=null);return v.length?f1(v.reduce((s,x)=>s+x,0)/v.length)+' %':'–'};
+$('stats').innerHTML=[['Relevés',rows.length],['Conformité DBO5',rate('dbos',limitsFor(rsite).DBO5)],['Conformité DCO',rate('dcos',limitsFor(rsite).DCO)],['Conformité MES',rate('mess',limitsFor(rsite).MES)],['Conformité NTK',rate('ntk',limitsFor(rsite).NTK)],['Conformité Pt',rate('pt',limitsFor(rsite).PT)],['Conformité débit',rate('q',limitsFor(rsite).debitMax)],['Rendement moyen DBO5',moy('dboe','dbos')],['Rendement moyen DCO',moy('dcoe','dcos')]].map(([l,v])=>`<div class="kp">${l}<b>${v}</b></div>`).join('');
+graph(rows);const t=$('tb');t.innerHTML=rows.length?'<tr>'+COL.map(c=>`<th>${c[1]}</th>`).join('')+'<th></th></tr>':'';
+[...rows].reverse().forEach(r=>{const tr=t.insertRow();COL.forEach(([k])=>tr.insertCell().textContent=k=='date'?r.date:f1(r[k]));
+tr.insertCell().append(btn('✎','Modifier',()=>{COL.forEach(([k])=>$('rf').elements[k].value=r[k]??'');editingDate=r.date;goTab('saisie');setTimeout(()=>$('rf').scrollIntoView({behavior:'smooth',block:'center'}),80)}),btn('✕','Supprimer',ev=>{const b=ev.target;if(b.textContent=='✕'){b.textContent='Confirmer ?';return}rel[rsite]=rel[rsite].filter(x=>x!==r);keep();view()}))})}
+let editingDate=null;const put=(n,r)=>{rel[n]=(rel[n]||[]).filter(x=>x.date!==r.date&&(!editingDate||x.date!==editingDate)).concat(r).sort((a,b)=>a.date.localeCompare(b.date));editingDate=null};
+$('rf').onsubmit=e=>{e.preventDefault();const F_=$('rf').elements,r={date:F_.date.value};COL.slice(1).forEach(([k])=>r[k]=num(F_[k].value));put(rsite,r);
+$('msg').textContent=keep()?`Relevé du ${r.date} enregistré pour ${rsite}.`:'Enregistrement impossible dans ce navigateur : exportez en CSV avant de fermer.';$('rf').reset();editingDate=null;view()};
+D.forEach(d=>{$('rs').add(new Option(d.n,d.n));if($('entrySite'))$('entrySite').add(new Option(d.n,d.n));if($('globalSite'))$('globalSite').add(new Option(d.n,d.n));});
+function selectGlobalSite(n){if(!D.some(d=>d.n===n))return;rsite=n;$('rs').value=n;if($('entrySite'))$('entrySite').value=n;if($('globalSite'))$('globalSite').value=n;if($('site'))$('site').value=n;if($('actionSite'))$('actionSite').value=n;if($('limitSite'))$('limitSite').value=n;if($('rf'))$('rf').reset();if($('msg'))$('msg').textContent='';if(typeof pick==='function')pick(n);if(typeof show==='function'){const station=D.find(d=>d.n===n);if(station)show(station)}if(typeof renderActions==='function')renderActions();if(typeof renderLimitSettings==='function')renderLimitSettings();if(typeof renderCurveSettings==='function')renderCurveSettings();view()}
+$('rs').onchange=e=>selectGlobalSite(e.target.value);if($('entrySite'))$('entrySite').onchange=e=>selectGlobalSite(e.target.value);if($('globalSite'))$('globalSite').onchange=e=>selectGlobalSite(e.target.value);if($('graphPeriod'))$('graphPeriod').onchange=()=>graph(rel[rsite]||[]);
+$('cx').onclick=()=>{const L_=[['Site',...COL.map(c=>c[1]),'Origine'].join(';')];Object.entries(rel).forEach(([n,a])=>a.forEach(r=>L_.push([n,...COL.map(([k])=>k=='date'?r.date:r[k]==null?'':String(r[k]).replace('.',',')),r.simule?'SIMULE':'SAISI'].join(';'))));
+const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+L_.join('\r\n')],{type:'text/csv'}));a.download='releves-step-srm-cs.csv';a.click()};
+$('ci').onclick=()=>$('cf').click();
+$('cf').onchange=async e=>{const txt=await e.target.files[0].text();let ok=0,ko=0;txt.split(/\r?\n/).slice(1).filter(Boolean).forEach(l=>{const c=l.split(';');let day=(c[1]||'').trim();const m=day.match(/^(\d\d)\/(\d\d)\/(\d{4})$/);if(m)day=`${m[3]}-${m[2]}-${m[1]}`;
+if(!D.some(d=>d.n==c[0])||!/^\d{4}-\d\d-\d\d$/.test(day)){ko++;return}const r={date:day};COL.slice(1).forEach(([k],i)=>r[k]=num((c[i+2]||'').trim()));put(c[0],r);ok++});
+keep();$('msg').textContent=`${ok} relevé(s) importé(s), ${ko} ligne(s) ignorée(s).`;e.target.value='';view()};
+const base3=show;
+show=(d,fly)=>{base3(d,fly);rsite=d.n;if($('globalSite'))$('globalSite').value=d.n;['rs','entrySite','site','actionSite','limitSite'].forEach(id=>{if($(id))$(id).value=d.n});view();
+
+};
+show(sel);
+function goTab(t){if(t==='rapport'&&window.initReport)window.initReport();if(t==='paramstep'&&window.initGuide)window.initGuide();document.querySelectorAll('.pan').forEach(s=>s.hidden=s.id!=t);document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t==t));document.querySelector('.tabs').scrollIntoView({behavior:'smooth',block:'start'})}
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>goTab(b.dataset.t));
+
+// --- Repère du siège SRM-CS / MultiPro ---
+let srmMarker=null;
+if(map){
+ const logo=L.divIcon({className:'',iconSize:[24,24],iconAnchor:[12,12],html:'<div class="srm-logo"><span>SRM<br>CS</span></div>'});
+ const addHQ=([lat,lon])=>{if(srmMarker)map.removeLayer(srmMarker);srmMarker=L.marker([lat,lon],{icon:logo,zIndexOffset:1200}).addTo(map).bindPopup('<b>SRM-CS – Siège / MultiPro</b><br>48 Rue Mohamed Diouri, Casablanca 20000, Maroc');};
+ // Géocodage de l’adresse pour positionner le logo au point exact ; coordonnées de repli dans le centre de Casablanca.
+ addHQ([33.5920,-7.6150]);
+ fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q='+encodeURIComponent('48 Rue Mohamed Diouri, Casablanca 20000, Maroc'),{headers:{'Accept-Language':'fr'}}).then(r=>r.ok?r.json():[]).then(a=>{if(a&&a[0])addHQ([+a[0].lat,+a[0].lon])}).catch(()=>{});
+}
+// --- Calcul d’itinéraire entre deux stations choisies dans les listes ---
+const routeStart=$('routeStart'),routeEnd=$('routeEnd'),routeInfo=$('routeInfo');let routeLayer=null,routePins=[];
+function fillRouteSelects(){[routeStart,routeEnd].forEach((el,idx)=>{const prev=el.value;el.innerHTML='';D.slice().sort((a,b)=>a.n.localeCompare(b.n,'fr',{sensitivity:'base'})).forEach(d=>el.add(new Option(d.n,d.n)));if(D.some(d=>d.n===prev))el.value=prev;else if(D[idx])el.value=D[idx].n})}
+fillRouteSelects();
+$('routeCalculate').onclick=async()=>{const a=D.find(d=>d.n===routeStart.value),b=D.find(d=>d.n===routeEnd.value);if(!a||!b||a===b){routeInfo.textContent='Choisissez deux stations différentes.';return}if(!a.c||!b.c){routeInfo.textContent='Coordonnées GPS manquantes pour une station.';return}routeInfo.textContent='Calcul de l’itinéraire…';if(routeLayer)map.removeLayer(routeLayer);routePins.forEach(x=>map.removeLayer(x));routePins=[];const url=`https://router.project-osrm.org/route/v1/driving/${a.c[1]},${a.c[0]};${b.c[1]},${b.c[0]}?overview=full&geometries=geojson`;try{const r=await fetch(url);if(!r.ok)throw Error();const j=await r.json();if(j.code!=='Ok'||!j.routes?.length)throw Error();const rt=j.routes[0];routeLayer=L.geoJSON(rt.geometry,{style:{color:'#e04b35',weight:5,opacity:.85}}).addTo(map);routePins=[L.marker(a.c).addTo(map).bindTooltip('Départ : '+a.n),L.marker(b.c).addTo(map).bindTooltip('Arrivée : '+b.n)];map.fitBounds(routeLayer.getBounds(),{padding:[40,40]});const km=(rt.distance/1000).toLocaleString('fr-FR',{maximumFractionDigits:1}),mins=Math.round(rt.duration/60);routeInfo.textContent=`${a.n} → ${b.n} : ${km} km · ${mins>=60?Math.floor(mins/60)+' h '+mins%60+' min':mins+' min'}`}catch(e){routeInfo.textContent='Calcul impossible : vérifiez la connexion ou les coordonnées GPS.'}};
+$('routeReset').onclick=()=>{if(routeLayer)map.removeLayer(routeLayer);routeLayer=null;routePins.forEach(x=>map.removeLayer(x));routePins=[];routeInfo.textContent='Itinéraire effacé.'};
+// --- Plan d’action persistant par site ---
+const ACTION_KEY='srmcs_plans_action_v1';let actionData={};try{actionData=JSON.parse(localStorage.getItem(ACTION_KEY))||{}}catch(e){}
+const actionSite=$('actionSite'),actionRows=$('actionRows'),actionForm=$('actionForm');
+D.forEach(d=>actionSite.add(new Option(d.n,d.n)));
+function saveActions(){try{localStorage.setItem(ACTION_KEY,JSON.stringify(actionData));queueDatabaseSave();return true}catch(e){alert('Stockage local indisponible. Exportez les données.');return false}}
+function renderActions(){const siteName=actionSite.value;const rows=actionData[siteName]||[];actionRows.innerHTML='';rows.forEach((a,i)=>{const tr=document.createElement('tr');[['action','text'],['qui','text'],['quoi','text'],['quand','date'],['avancement','select'],['commentaire','textarea']].forEach(([k,type])=>{const td=tr.insertCell();td.dataset.label=({action:'Action',qui:'Qui',quoi:'Quoi',quand:'Quand',avancement:'Avancement',commentaire:'Commentaire'})[k];let el;if(type==='select'){el=document.createElement('select');['À démarrer','En cours','En attente','Terminé'].forEach(v=>el.add(new Option(v,v)));el.value=a[k]||'À démarrer'}else if(type==='textarea'){el=document.createElement('textarea');el.value=a[k]||''}else{el=document.createElement('input');el.type=type;el.value=a[k]||''}el.oninput=()=>{a[k]=el.value;saveActions()};el.onchange=()=>{a[k]=el.value;saveActions()};td.append(el)});const td=tr.insertCell(),del=document.createElement('button');del.className='del';del.textContent='Supprimer';del.onclick=()=>{if(confirm('Supprimer cette action ?')){rows.splice(i,1);saveActions();renderActions()}};td.append(del);actionRows.append(tr);});}
+actionSite.onchange=renderActions;actionForm.onsubmit=e=>{e.preventDefault();const v=Object.fromEntries(new FormData(actionForm));(actionData[actionSite.value]??=[]).push(v);saveActions();actionForm.reset();renderActions()};
+$('actionExport').onclick=()=>downloadJSON(actionData,'plans-action-step-srm-cs.json');
+function downloadJSON(obj,name){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));a.download=name;a.click();URL.revokeObjectURL(a.href)}
+$('actionImport').onclick=()=>$('actionFile').click();$('actionFile').onchange=async e=>{try{const v=JSON.parse(await e.target.files[0].text());if(!v||typeof v!=='object'||Array.isArray(v))throw Error();actionData={...actionData,...v};saveActions();renderActions();alert('Import terminé.')}catch(err){alert('Fichier JSON invalide.')}e.target.value=''};
+renderActions();
+
+
+// Paramétrage des seuils propres à chaque site
+const limitSite=$('limitSite');
+function renderCurveSettings(){const box=$('curveSettings');if(!box)return;const chosen=curvePrefs[limitSite.value]||Object.keys(G);box.innerHTML='';Object.entries(G).forEach(([key,g])=>{const l=document.createElement('label'),i=document.createElement('input');i.type='checkbox';i.value=key;i.checked=chosen.includes(key);l.append(i,document.createTextNode(key+' ('+g.u+')'));box.append(l)})}
+function renderLimitSettings(){if(!limitSite)return;const n=limitSite.value||D[0]?.n;const l=limitsFor(n);$('limitFields').innerHTML='';[['DBO5','DBO5 sortie max. (mg/L)'],['DCO','DCO sortie max. (mg/L)'],['MES','MES sortie max. (mg/L)'],['NTK','NTK sortie max. (mg/L)'],['PT','Phosphore total sortie max. (mg/L)'],['debitMax','Débit maximal (m³/j)'],['pHmin','pH minimum'],['pHmax','pH maximum'],['rendementMin','Rendement minimal (%)']].forEach(([k,label])=>{const w=document.createElement('label');w.textContent=label;const i=document.createElement('input');i.type='number';i.step='any';i.value=l[k];i.dataset.key=k;w.append(i);$('limitFields').append(w)});}
+D.forEach(d=>limitSite.add(new Option(d.n,d.n)));limitSite.onchange=()=>{renderLimitSettings();renderCurveSettings()};renderLimitSettings();renderCurveSettings();
+$('saveCurves').onclick=()=>{curvePrefs[limitSite.value]=[...$('curveSettings').querySelectorAll('input:checked')].map(i=>i.value);localStorage.setItem('srmcs_courbes_site',JSON.stringify(curvePrefs));$('curveMsg').textContent='Courbes enregistrées pour '+limitSite.value; if(rsite===limitSite.value)view();queueDatabaseSave()};
+$('saveLimits').onclick=()=>{const v={};$('limitFields').querySelectorAll('input').forEach(i=>v[i.dataset.key]=Number(i.value));if(!(v.pHmin<v.pHmax)||Object.values(v).some(x=>!Number.isFinite(x)||x<0)){alert('Vérifiez les seuils saisis, notamment pH min < pH max.');return}siteLimits[limitSite.value]=v;localStorage.setItem('srmcs_limites_sites',JSON.stringify(siteLimits));queueDatabaseSave();$('limitMsg').textContent='Seuils enregistrés.';view();if(sel.n===limitSite.value)show(sel)};
+// Création de sites personnalisés, sauvegardés indépendamment du jeu initial.
+const CUSTOM_KEY='srmcs_sites_personnalises';let customSites=[];try{customSites=JSON.parse(localStorage.getItem(CUSTOM_KEY))||[]}catch(e){}
+customSites.forEach(d=>{const e=D.find(x=>x.n===d.n);if(!e)D.push(d);else if(d.ov)Object.assign(e,d)});draw(false);
+function refreshSiteSelectors(){D.sort((a,b)=>a.n.localeCompare(b.n,'fr',{sensitivity:'base'}));fillRouteSelects();[['globalSite',rsite],['rs',rsite],['entrySite',rsite],['site',rsite],['actionSite',rsite],['limitSite',rsite]].forEach(([id,current])=>{const el=$(id);if(!el)return;const val=current;el.innerHTML='';D.forEach(d=>el.add(new Option(d.n,d.n)));if(D.some(d=>d.n===val))el.value=val});}
+refreshSiteSelectors();if($('globalSite'))$('globalSite').value=rsite;renderLimitSettings();
+$('newSiteToggle').onclick=()=>{$('newSiteForm').hidden=!$('newSiteForm').hidden};
+$('newSiteForm').onsubmit=e=>{e.preventDefault();const f=e.currentTarget.elements,n=f.n.value.trim();if(D.some(d=>d.n.toLowerCase()===n.toLowerCase())){alert('Un site portant ce nom existe déjà.');return}const d={n,pr:f.pr.value.trim(),c:[Number(f.lat.value),Number(f.lon.value)],t:f.t.value,f:f.f.value.trim()||'À préciser',q:f.q.value?Number(f.q.value):undefined,av:0,i:{Adresse:f.address.value.trim(),'Origine':'Site ajouté manuellement'},s:[]};if(!Number.isFinite(d.c[0])||!Number.isFinite(d.c[1])||Math.abs(d.c[0])>90||Math.abs(d.c[1])>180){alert('Coordonnées GPS invalides.');return}D.push(d);customSites.push(d);localStorage.setItem(CUSTOM_KEY,JSON.stringify(customSites));queueDatabaseSave();refreshSiteSelectors();draw(false);actionSite.value=n;limitSite.value=n;renderLimitSettings();rsite=n;view();show(d,true);$('newSiteForm').reset();$('newSiteForm').hidden=true;alert('Site ajouté et enregistré.');};
+// Sauvegarde/restauration groupée : analyses, seuils, équipes, actions, sites et configurateur.
+$('backupAll').onclick=()=>{const pack={format:'SRMCS_BACKUP_V2',date:new Date().toISOString(),releves:rel,limites:siteLimits,equipes:all,actions:actionData,sites:customSites,mesures:mes,courbes:curvePrefs,rapport:repNotes};downloadJSON(pack,'srmcs-sauvegarde-complete.json')};
+$('restoreAll').onclick=()=>$('restoreFile').click();
+$('restoreFile').onchange=async e=>{try{const v=JSON.parse(await e.target.files[0].text());if(v.format!=='SRMCS_BACKUP_V2')throw Error('Format non reconnu');rel=v.releves||{};siteLimits=v.limites||{};all=v.equipes||{};actionData=v.actions||{};customSites=v.sites||[];mes=v.mesures||{};curvePrefs=v.courbes||{};repNotes=v.rapport||{};try{localStorage.setItem('srmcs_rapport_notes',JSON.stringify(repNotes))}catch(e){}localStorage.setItem('srmcs_releves',JSON.stringify(rel));localStorage.setItem('srmcs_limites_sites',JSON.stringify(siteLimits));localStorage.setItem('srmcs_equipe',JSON.stringify(all));localStorage.setItem(ACTION_KEY,JSON.stringify(actionData));localStorage.setItem(CUSTOM_KEY,JSON.stringify(customSites));localStorage.setItem('srmcs_mesures',JSON.stringify(mes));localStorage.setItem('srmcs_courbes_site',JSON.stringify(curvePrefs));customSites.forEach(d=>{const e=D.find(x=>x.n===d.n);if(!e)D.push(d);else if(d.ov)Object.assign(e,d)});refreshSiteSelectors();draw(false);renderActions();renderLimitSettings();view();alert('Sauvegarde restaurée.');}catch(err){alert('Impossible de restaurer : fichier invalide ou incompatible.')}e.target.value=''};
+// Export PDF de l’organigramme uniquement : impression ciblée sur le contenu de l’organigramme.
+$('exp').onclick=()=>{const title=$('orgt').textContent,content=$('org').innerHTML,w=window.open('','_blank');if(!w){alert('Autorisez les fenêtres contextuelles pour créer le PDF.');return}w.document.open();w.document.write('<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>'+title+'</title><style>body{font:12px Arial;padding:24px;color:#123}h1{font-size:20px}.tree ul{display:flex;justify-content:center;padding-top:22px;margin:0;position:relative}.tree li{list-style:none;text-align:center;position:relative;padding:22px 6px 0}.nd{display:inline-block;min-width:145px;border:1px solid #9ab;border-top:4px solid #087c89;border-radius:8px;padding:8px;text-align:center}.nd input{border:0;text-align:center;font-weight:bold;width:100%}.nd .ac{display:none}@page{size:A4 landscape;margin:12mm}</style></head><body><h1>'+title+'</h1>'+content+'</body></html>');w.document.close();w.onload=()=>w.print()};
+</script>
+<style>
+.legend-options{display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;margin-top:6px}.leg{min-width:190px;padding:10px 12px!important;border-radius:10px!important;box-shadow:0 2px 12px #0003!important}.legend-choice{white-space:normal;line-height:1.25}
+.display-tabs{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:14px 0 18px}.display-tabs button{min-width:170px;padding:10px 18px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-weight:700;cursor:pointer}.display-tabs button[aria-selected=true]{background:var(--acc);border-color:var(--acc);color:white}.param-area{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--card);margin-top:8px}.param-area[hidden]{display:none}
+@media(max-width:900px){.grid{grid-template-columns:1fr!important}#map{height:55vh;min-height:360px}#list,#fiche{height:auto;max-height:360px}}
+</style>
+
+
+<script>
+(()=>{
+ const byId=id=>document.getElementById(id), tabs=document.querySelector('.tabs');
+ document.querySelectorAll('.pan').forEach(p=>p.hidden=p.id!=='suivi');
+ document.querySelectorAll('.tabs>button[data-t]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.t==='suivi')));
+ // Les deux panneaux de paramétrage sont contenus dans l'onglet Paramétrage.
+ const param=byId('parametrage'),paramHost=byId('paramSubContent'),siteSec=byId('sites'),limitSec=byId('reglages');
+ if(paramHost&&siteSec&&limitSec){paramHost.append(limitSec,siteSec);}
+ // Les autres onglets restent directement sous la carte.
+ document.querySelectorAll('.tabs>button[data-t]').forEach(b=>b.addEventListener('click',()=>{
+  const id=b.dataset.t;document.querySelectorAll('.pan').forEach(p=>p.hidden=p.id!==id);
+  document.querySelectorAll('.tabs>button[data-t]').forEach(x=>x.setAttribute('aria-selected',String(x===b)));
+  if(id==='parametrage'){param.hidden=false;limitSec.hidden=false;siteSec.hidden=true;}
+  if((id==='suivi'||id==='saisie')&&window.map) setTimeout(()=>map.invalidateSize(),80);
+ }));
+ document.querySelectorAll('.sub-tabs button').forEach(b=>{b.onclick=null;b.addEventListener('click',()=>{
+  const id=b.dataset.sub;limitSec.hidden=id!=='reglages';siteSec.hidden=id!=='sites';
+  document.querySelectorAll('.sub-tabs button').forEach(x=>x.setAttribute('aria-selected',String(x===b)));
+ });});
+ // Fiche station : repliée par défaut, le contenu est disponible via la flèche.
+ const details=document.querySelector('.fiche-details');if(details)details.open=false;
+ const mapDetails=document.querySelector('.map-details');if(mapDetails){mapDetails.open=true;const sum=mapDetails.querySelector('summary');const label=()=>sum.textContent=mapDetails.open?'▼ Masquer la carte et la liste des stations':'▶ Afficher la carte et la liste des stations';label();mapDetails.addEventListener('toggle',()=>{label();if(mapDetails.open&&window.map)setTimeout(()=>map.invalidateSize(),100)});}
+ const records=document.querySelector('.records-details');if(records){records.open=false;const sum=records.querySelector('summary');const label=()=>sum.textContent=records.open?'▼ Masquer le tableau des relevés':'▶ Afficher le tableau des relevés';label();records.addEventListener('toggle',label);}
+ if($('graphPeriod'))$('graphPeriod').value='month';
+ // Enregistrement explicite de la base locale IndexedDB.
+ const saveBtn=byId('dbSaveNow');if(saveBtn)saveBtn.addEventListener('click',()=>{if(typeof saveDatabaseNow==='function')saveDatabaseNow()});
 })();
 </script>
 <script>
-(function(){
-function f(n,d){return isFinite(n)?n.toLocaleString("fr-FR",{maximumFractionDigits:d===undefined?1:d}):"–"}
-var K={
-eh:{t:"Charges, équivalent-habitant et débit de pointe",i:[["q","Débit moyen (m³/j)",1500],["dbo","DBO5 (mg/L)",300],["dco","DCO (mg/L)",700],["mes","MES (mg/L)",350],["ntk","NTK (mg/L)",60],["pt","Pt (mg/L)",8],["cp","Coefficient de pointe Cp",2]],
-o:function(v){var F=v.q*v.dbo/1000,eh=F/0.06;return[["Charge DBO5 (kg/j)",f(F)],["Charge DCO (kg/j)",f(v.q*v.dco/1000)],["Charge MES (kg/j)",f(v.q*v.mes/1000)],["Charge NTK (kg/j)",f(v.q*v.ntk/1000)],["Charge Pt (kg/j)",f(v.q*v.pt/1000,2)],["Capacité sur DBO5 (EH)",f(eh,0)],["Capacité sur DCO (EH)",f(v.q*v.dco/120,0)],["Volume par EH (L/EH/j)",f(v.q*1000/eh,0)],["Débit de pointe Qp (m³/h)",f(v.q*v.cp/24,0)],["Débit de pointe Qp (L/s)",f(v.q*v.cp/86.4)]]}},
-rend:{t:"Rendement et conformité du rejet",i:[["ce","Concentration entrée (mg/L)",300],["cs","Concentration sortie (mg/L)",15],["cmax","Valeur maximale autorisée (mg/L)",25],["rmin","Rendement minimal (%)",80]],
-o:function(v){var r=(v.ce-v.cs)/v.ce*100,ok=v.cs<=v.cmax||r>=v.rmin;return[["Rendement (%)",f(r)],["Conformité (concentration ou rendement)",ok?"<span class=g>Conforme</span>":"<span class=b>Non conforme</span>"]]}},
-pre:{t:"Dégrilleur et dessableur-déshuileur",i:[["qp","Débit de pointe Qp (m³/h)",150],["v","Vitesse entre barreaux (m/s)",0.8],["col","Coefficient de colmatage",0.6],["qm","Débit moyen (m³/h)",65],["ts","Temps de séjour dessableur (min)",12],["va","Vitesse ascensionnelle (m/h)",12],["air","Air injecté (m³/m³ d’eau)",1.2]],
-o:function(v){var V=v.qm*v.ts/60;return[["Section de la grille (m²)",f(v.qp/3600/(v.v*v.col),2)],["Volume du dessableur (m³)",f(V)],["Surface du dessableur (m²)",f(v.qm/v.va)],["Temps de séjour à Qp (min)",f(V/v.qp*60)],["Débit d’air (m³/h)",f(v.air*v.qm,0)]]}},
-prim:{t:"Décanteur primaire",i:[["qm","Débit moyen (m³/h)",65],["qp","Débit de pointe (m³/h)",150],["va","Vitesse ascensionnelle Vasc (m/h)",1.5],["ts","Temps de séjour (h)",2]],
-o:function(v){var S=v.qm/v.va,V=v.qm*v.ts;return[["Surface (m²)",f(S)],["Diamètre (m)",f(Math.sqrt(4*S/Math.PI))],["Volume (m³)",f(V)],["Hauteur d’eau (m)",f(V/S)],["Vasc à Qp (m/h, ≤ 3)",f(v.qp/S)]]}},
-bio:{t:"Charges, âge de boue et régime du bassin biologique",i:[["F","Charge DBO5 (kg/j)",450],["V","Volume du bassin (m³)",1600],["x","MES du bassin (g/L)",4],["mv","MVS / MES",0.7],["be","Boues extraites (kg MES/j)",300],["mp","MES perdues au rejet (kg/j)",20]],
-o:function(v){var cm=v.F/(v.x*v.mv*v.V),rg=cm>1?"Forte charge":cm>0.2?"Moyenne charge":cm>0.07?"Faible charge":"Aération prolongée";return[["Charge massique Cm (kg DBO5/kg MVS/j)",f(cm,3)],["Charge volumique Cv (kg DBO5/m³/j)",f(v.F/v.V,2)],["Stock de boue (kg MES)",f(v.x*v.V,0)],["Âge de boue (j)",f(v.x*v.V/(v.be+v.mp))],["Régime",rg]]}},
-o2:{t:"Besoin en oxygène AOR, SOR et puissance d’aération",i:[["de","DBO5 éliminée (kg/j)",430],["a","a’ (kg O₂/kg DBO5)",0.55],["b","b’ (kg O₂/kg MVS/j)",0.08],["mvs","MVS dans le bassin (kg)",4500],["nn","N nitrifié (kg/j)",20],["nd","N dénitrifié (kg/j)",12],["al","α",0.6],["be","β",0.95],["cs","Cs,T (mg/L)",10.1],["c","O₂ dissous C (mg/L)",2],["t","Température (°C)",15],["r","Rendement (kg O₂/kWh, conditions standard)",4]],
-o:function(v){var A=v.a*v.de+v.b*v.mvs+4.3*v.nn-2.86*v.nd,k=v.al*(v.be*v.cs-v.c)/9.09*Math.pow(1.024,v.t-20),S=A/k,P=S/24/v.r;return[["AOR (kg O₂/j)",f(A,0)],["AOR (kg O₂/h)",f(A/24)],["Facteur de correction",f(k,2)],["SOR (kg O₂/j)",f(S,0)],["Puissance d’aération (kW)",f(P)],["Énergie (kWh/kg DBO5 éliminée)",f(P*24/v.de,2)]]}},
-azp:{t:"Alcalinité et dose de FeCl₃",i:[["nn","N nitrifié (kg/j)",20],["nd","N dénitrifié (kg/j)",12],["q","Débit (m³/j)",1500],["tac","TAC entrée (°f)",25],["p","P à éliminer (kg/j)",6],["r","Ratio Fe/P (mol/mol)",1.8],["fe","Fe dans la solution (kg/L)",0.195],["j","Autonomie de stockage (j)",15]],
-o:function(v){var n=7.14*v.nn-3.57*v.nd,fe=v.p*v.r*55.85/30.97,L=fe/v.fe;return[["Alcalinité consommée nette (kg CaCO₃/j)",f(n)],["TAC de sortie estimé (°f)",f(v.tac-n/v.q*100)],["Fe à injecter (kg/j)",f(fe)],["Solution de FeCl₃ (L/j)",f(L)],["Volume de stockage (m³)",f(L*v.j/1000)]]}},
-clar:{t:"Clarificateur et recirculation",i:[["qm","Débit moyen (m³/h)",62.5],["qp","Débit de pointe (m³/h)",125],["vm","Vasc à Qmoy (m/h)",0.6],["vp","Vasc à Qp (m/h)",1.2],["R","Recirculation (% de Qmoy)",100],["x","MES du bassin (g/L)",4],["im","IM (mL/g)",120]],
-o:function(v){var S=Math.max(v.qm/v.vm,v.qp/v.vp),cs=(v.qp+v.R/100*v.qm)*v.x/S,xr=1e3/v.im;return[["Surface (m²)",f(S,0)],["Diamètre (m)",f(Math.sqrt(4*S/Math.PI))],["Charge solide à Qp (kg MES/m²/h)",f(cs,2)+(cs<=6?" <span class=g>OK</span>":" <span class=b>trop élevée</span>")],["MES de recirculation Xr (g/L)",f(xr)],["Recirculation théorique R (% de Q)",f(v.x/Math.max(xr-v.x,0.1)*100,0)],["Débit de recirculation (m³/h)",f(v.R/100*v.qm)]]}},
-boue:{t:"Déshydratation et consommation de polymère",i:[["ms","Boues à traiter (kg MS/j)",1000],["se","Siccité entrée (%)",1.5],["ss","Siccité sortie (%)",20],["d","Dose de polymère (kg/t MS)",8]],
-o:function(v){var g=v.ms/(v.ss*10);return[["Volume de boue à déshydrater (m³/j)",f(v.ms/(v.se*10))],["Masse de gâteau (t/j)",f(g,2)],["Volume de gâteau (m³/j, densité 1,05)",f(g/1.05,2)],["Polymère (kg/j)",f(v.d*v.ms/1000,1)],["Polymère (kg/an)",f(v.d*v.ms/1000*365,0)]]}},
-equip:{t:"Pompe, conduite, brasseur et bâche",i:[["q","Débit de pompe (m³/h)",100],["h","HMT (m)",12],["e","Rendement η",0.65],["v","Vitesse en refoulement (m/s)",1.5],["vb","Volume du bassin à brasser (m³)",400],["w","Puissance de brassage (W/m³)",3],["n","Démarrages maximum (/h)",6]],
-o:function(v){var P=v.q*v.h/367;return[["Puissance hydraulique (kW)",f(P,2)],["Puissance absorbée (kW)",f(P/v.e,2)],["Diamètre de conduite calculé (mm)",f(Math.sqrt(4*v.q/3600/(Math.PI*v.v))*1000,0)],["Puissance du brasseur (kW)",f(v.vb*v.w/1000,2)],["Volume utile de la bâche (m³)",f(v.q/(4*v.n),1)]]}},
-labo:{t:"Interpréter les résultats de laboratoire",i:[["v30","V30 (mL/L)",400],["mes","MES (g/L)",3.5],["mvs","MVS (g/L)",2.5],["dco","DCO (mg/L)",600],["dbo","DBO5 (mg/L)",280]],
-o:function(v){var im=v.v30/v.mes,m=v.mvs/v.mes*100,r=v.dco/v.dbo;return[["Indice de Mohlman (mL/g)",f(im,0)+" — "+(im<80?"boue dense, floc fragile":im<=150?"bonne décantabilité":"foisonnement")],["MVS / MES (%)",f(m,0)+" — "+(m<60?"fraction minérale élevée":m<=75?"normal":"boue jeune, très organique")],["DCO / DBO5",f(r,2)+" — "+(r<1.8?"très biodégradable":r<=2.5?"urbain typique":r<=3?"biodégradabilité réduite":"peu biodégradable, rejet industriel ou toxique")],["MES de recirculation estimées (g/L)",f(1e3/im)]]}}
+// ---- Guide d’exploitation STEP : sections natives, calculateurs initialisés à la première ouverture ----
+(()=>{let ready=false;const gb=document.querySelector('#paramstep .gnav'),secs=[...document.querySelectorAll('#paramstep .gp')];
+function gshow(id,keep){secs.forEach(s=>s.classList.toggle('on',s.id===id));gb.querySelectorAll('button').forEach(b=>{const on=b.dataset.id===id;b.setAttribute('aria-selected',String(on));if(on&&!keep)b.scrollIntoView({inline:'center',block:'nearest'})});try{sessionStorage.setItem('srmcs_guide_tab',id)}catch(e){}}
+secs.forEach(s=>{const b=document.createElement('button');b.type='button';b.role='tab';b.textContent=s.dataset.t;b.dataset.id=s.id;b.onclick=()=>gshow(s.id);b.onkeydown=e=>{const bs=[...gb.children],i=bs.indexOf(b),n=e.key==='ArrowRight'?bs[i+1]:e.key==='ArrowLeft'?bs[i-1]:null;if(n){n.focus();n.click()}};gb.append(b)});
+window.initGuide=()=>{if(ready)return;ready=true;
+
+const fmt=(n,d=1)=>Number.isFinite(n)?n.toLocaleString('fr-FR',{maximumFractionDigits:d}):'–';const get=id=>parseFloat(document.getElementById('g_'+id).value)||0;
+const specs={
+eh:{title:'Charges et équivalent-habitant',inputs:[['q','Débit moyen (m³/j)',1500],['dbo','DBO5 (mg/L)',300],['dco','DCO (mg/L)',700],['mes','MES (mg/L)',350],['ntk','NTK (mg/L)',60],['pt','Pt (mg/L)',8],['cp','Coefficient de pointe',2]]},
+rend:{title:'Rendement et conformité',inputs:[['ce','Concentration entrée (mg/L)',300],['cs','Concentration sortie (mg/L)',15],['lim','Limite de rejet (mg/L)',25]]},
+pre:{title:'Dégrilleur et dessableur',inputs:[['qp','Débit de pointe (m³/h)',150],['v','Vitesse (m/s)',.8],['col','Coefficient colmatage',.6],['qm','Débit moyen (m³/h)',65],['ts','Temps séjour (min)',12],['va','Vitesse ascensionnelle (m/h)',12]]},
+prim:{title:'Décanteur primaire',inputs:[['qm','Débit moyen (m³/h)',65],['va','Vitesse ascensionnelle (m/h)',1.5],['ts','Temps séjour (h)',2]]},
+bio:{title:'Charges et âge de boue',inputs:[['F','Charge DBO5 (kg/j)',450],['V','Volume bassin (m³)',1600],['x','MES bassin (g/L)',4],['mv','MVS/MES',.7],['be','Boues extraites (kg/j)',300],['mp','MES rejetées (kg/j)',20]]},
+o2:{title:'Besoin en oxygène',inputs:[['de','DBO5 éliminée (kg/j)',430],['a','Coefficient a’',.55],['b','Coefficient b’',.08],['mvs','MVS bassin (kg)',4500],['nn','N nitrifié (kg/j)',20],['nd','N dénitrifié (kg/j)',12]]},
+azp:{title:'Alcalinité et FeCl₃',inputs:[['nn','N nitrifié (kg/j)',20],['nd','N dénitrifié (kg/j)',12],['q','Débit (m³/j)',1500],['tac','TAC entrée (°f)',25],['p','P à éliminer (kg/j)',6],['r','Ratio Fe/P (mol/mol)',1.8]]},
+clar:{title:'Clarificateur et recirculation',inputs:[['qm','Débit moyen (m³/h)',62.5],['qp','Débit pointe (m³/h)',125],['vm','Vasc moyenne (m/h)',.6],['vp','Vasc pointe (m/h)',1.2],['R','Recirculation (%)',100],['x','MES bassin (g/L)',4],['im','IM (mL/g)',120]]},
+ boue:{title:'Déshydratation et polymère',inputs:[['ms','Boues à traiter (kg MS/j)',1000],['se','Siccité entrée (%)',1.5],['ss','Siccité sortie (%)',20],['d','Dose polymère (kg/t MS)',8]]},
+equip:{title:'Pompes et équipements',inputs:[['q','Débit pompe (m³/h)',100],['h','HMT (m)',12],['e','Rendement',.65],['v','Vitesse conduite (m/s)',1.5],['vb','Volume à brasser (m³)',400],['w','Puissance brassage (W/m³)',3]]},
+labo:{title:'Interprétation laboratoire',inputs:[['v30','V30 (mL/L)',400],['mes','MES (g/L)',3.5],['mvs','MVS (g/L)',2.5],['dco','DCO (mg/L)',600],['dbo','DBO5 (mg/L)',280]]}
 };
-document.querySelectorAll(".mc").forEach(function(el){var c=K[el.dataset.c];
-el.innerHTML="<h3>Calculer : "+c.t+"</h3><div class=\"calc\">"+c.i.map(function(a){return "<label>"+a[1]+"<input type=\"number\" step=\"any\" data-k=\""+a[0]+"\" value=\""+a[2]+"\"></label>"}).join("")+"</div><div class=\"sc\"><table class=\"res\"></table></div>";
-var ins=el.querySelectorAll("input"),tb=el.querySelector("table");
-function r(){var v={};ins.forEach(function(i){v[i.dataset.k]=parseFloat(i.value)||0});tb.innerHTML=c.o(v).map(function(x){return "<tr><td>"+x[0]+"</td><td>"+x[1]+"</td></tr>"}).join("")}
-ins.forEach(function(i){i.oninput=r});r()});
+document.querySelectorAll('#paramstep .mc').forEach(el=>{let c=specs[el.dataset.c];if(!c)return;el.innerHTML='<h3>Calculer : '+c.title+'</h3><div class="calc">'+c.inputs.map(a=>'<label>'+a[1]+'<input type="number" step="any" data-k="'+a[0]+'" value="'+a[2]+'"></label>').join('')+'</div><div class="sc"><table class="res"></table></div>';let ins=[...el.querySelectorAll('input')],tb=el.querySelector('table');function run(){let v={};ins.forEach(i=>v[i.dataset.k]=parseFloat(i.value)||0);let rows=[];if(el.dataset.c==='eh'){let F=v.q*v.dbo/1000;rows=[['Charge DBO5 (kg/j)',fmt(F)],['Charge DCO (kg/j)',fmt(v.q*v.dco/1000)],['Charge MES (kg/j)',fmt(v.q*v.mes/1000)],['Charge NTK (kg/j)',fmt(v.q*v.ntk/1000)],['Capacité (EH)',fmt(F/.06,0)],['Débit de pointe (m³/h)',fmt(v.q*v.cp/24)]]}else if(el.dataset.c==='rend'){let r=v.ce>0?(v.ce-v.cs)/v.ce*100:NaN;rows=[['Rendement (%)',fmt(r)],['Conformité concentration',v.cs<=v.lim?'Conforme':'Non conforme']]}else if(el.dataset.c==='pre'){let V=v.qm*v.ts/60;rows=[['Section de grille (m²)',fmt(v.qp/3600/Math.max(v.v*v.col,.001),2)],['Volume dessableur (m³)',fmt(V)],['Surface dessableur (m²)',fmt(v.qm/Math.max(v.va,.001))]]}else if(el.dataset.c==='prim'){let S=v.qm/Math.max(v.va,.001),V=v.qm*v.ts;rows=[['Surface (m²)',fmt(S)],['Diamètre (m)',fmt(Math.sqrt(4*S/Math.PI))],['Volume (m³)',fmt(V)],['Hauteur d’eau (m)',fmt(V/Math.max(S,.001))]]}else if(el.dataset.c==='bio'){let cm=v.F/Math.max(v.x*v.mv*v.V,.001),stock=v.x*v.V;rows=[['Charge massique Cm',fmt(cm,3)],['Charge volumique Cv',fmt(v.F/Math.max(v.V,.001),2)],['Stock de boue (kg MES)',fmt(stock,0)],['Âge de boue (j)',fmt(stock/Math.max(v.be+v.mp,.001))]]}else if(el.dataset.c==='o2'){rows=[['AOR (kg O₂/j)',fmt(v.a*v.de+v.b*v.mvs+4.3*v.nn-2.86*v.nd,0)]]}else if(el.dataset.c==='azp'){let n=7.14*v.nn-3.57*v.nd,fe=v.p*v.r*55.85/30.97;rows=[['Alcalinité nette consommée (kg CaCO₃/j)',fmt(n)],['TAC sortie estimé (°f)',fmt(v.tac-n/Math.max(v.q,1)*100)],['Fer à injecter (kg/j)',fmt(fe)]]}else if(el.dataset.c==='clar'){let S=Math.max(v.qm/Math.max(v.vm,.001),v.qp/Math.max(v.vp,.001));rows=[['Surface (m²)',fmt(S,0)],['Diamètre (m)',fmt(Math.sqrt(4*S/Math.PI))],['MES recirculation Xr (g/L)',fmt(1000/Math.max(v.im,1))],['Débit recirculation (m³/h)',fmt(v.R/100*v.qm)]]}else if(el.dataset.c==='boue'){rows=[['Volume boue entrée (m³/j)',fmt(v.ms/Math.max(v.se*10,.001))],['Masse gâteau (t/j)',fmt(v.ms/Math.max(v.ss*10,.001),2)],['Polymère (kg/j)',fmt(v.d*v.ms/1000)]]}else if(el.dataset.c==='equip'){let P=v.q*v.h/367;rows=[['Puissance hydraulique (kW)',fmt(P,2)],['Puissance absorbée (kW)',fmt(P/Math.max(v.e,.01),2)],['Diamètre conduite (mm)',fmt(Math.sqrt(4*v.q/3600/(Math.PI*Math.max(v.v,.01)))*1000,0)],['Puissance brasseur (kW)',fmt(v.vb*v.w/1000,2)]]}else if(el.dataset.c==='labo'){let im=v.v30/Math.max(v.mes,.001),r=v.dco/Math.max(v.dbo,.001);rows=[['Indice de Mohlman (mL/g)',fmt(im,0)],['MVS/MES (%)',fmt(v.mvs/Math.max(v.mes,.001)*100,0)],['DCO/DBO5',fmt(r,2)]]}tb.innerHTML=rows.map(r=>'<tr><td>'+r[0]+'</td><td>'+r[1]+'</td></tr>').join('')}ins.forEach(i=>i.addEventListener('input',run));run()});
+function calc(){let Q=get('q'),F=Q*get('dbo')/1000,N=Q*get('ntk')/1000,X=get('x'),MV=X*get('mv'),V=F/Math.max(get('cm')*MV,.001),Qp=Q*get('cp')/24,S=Qp/Math.max(get('va')*1.5,.001),Nrej=Q*get('ngl')/1000,Nnit=Math.max(N-Nrej-.03*F,0),AOR=.6*F*.95+.08*MV*V+4.3*Nnit-2.86*Nnit*.6,Prod=.7*F,Ab=X*V/Math.max(Prod,.001),rows=[['Charge DBO5 (kg/j)',fmt(F)],['Capacité équivalente (EH)',fmt(F/.06,0)],['Charge NTK (kg/j)',fmt(N)],['Volume bassin (m³)',fmt(V,0)],['Charge volumique (kg/m³/j)',fmt(F/Math.max(V,.001),2)],['Temps de séjour (h)',fmt(V/Math.max(Q,.001)*24)],['Débit de pointe (m³/h)',fmt(Qp,0)],['N à nitrifier estimé (kg/j)',fmt(Nnit)],['Besoin O₂ AOR (kg/j)',fmt(AOR,0)],['Production boues (kg/j)',fmt(Prod,0)],['Âge de boue (j)',fmt(Ab)],['Surface clarificateur indicative (m²)',fmt(S,0)]];document.getElementById('g_out').innerHTML=rows.map(r=>'<tr><td>'+r[0]+'</td><td>'+r[1]+'</td></tr>').join('')};document.querySelectorAll('#g-calc input').forEach(i=>i.addEventListener('input',calc));calc();
+
+let last='g-bases';try{last=sessionStorage.getItem('srmcs_guide_tab')||last}catch(e){}if(!document.getElementById(last))last='g-bases';gshow(last,true);
+const fill=()=>{const m=document.getElementById('gmsg');const s=(typeof rsite!=='undefined'&&rsite)||'',rows=(typeof rel!=='undefined'&&rel[s])||[],r=rows[rows.length-1];
+if(!r){m.textContent='Aucun relevé pour '+(s||'ce site')+' : saisissez des mesures dans l’onglet Saisie.';return}
+const set=(sel,v)=>{const e=document.querySelector(sel);if(e&&v!=null){e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}))}};
+set('#paramstep [data-c="eh"] [data-k="q"]',r.q);set('#g_q',r.q);set('#paramstep [data-c="eh"] [data-k="dbo"]',r.dboe);set('#g_dbo',r.dboe);set('#paramstep [data-c="eh"] [data-k="dco"]',r.dcoe);set('#paramstep [data-c="eh"] [data-k="mes"]',r.mese);
+m.textContent='Valeurs du relevé du '+r.date+' (site : '+s+') appliquées à la carte « Charges et EH » et au calculateur.'};
+document.getElementById('gfill').onclick=fill};
+document.getElementById('gfill').addEventListener('click',()=>window.initGuide());
 })();
 </script>
-</body>
-</html>
+<style id="compact">/* ===== Affichage compact et adapté au téléphone ===== */
+main{padding:6px 10px!important;max-width:1700px!important}
+#filtres{gap:6px!important;margin:0 0 6px!important;align-items:center}
+#filtres select,#filtres button,.datamenu summary{padding:5px 12px!important;font-size:13px!important}
+.datamenu{position:relative}.datamenu summary{list-style:none;cursor:pointer;border:1px solid var(--line);border-radius:20px;background:var(--card)}.datamenu summary::-webkit-details-marker{display:none}
+.datamenu .menu{position:absolute;z-index:2500;top:110%;left:0;display:flex;flex-direction:column;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px;box-shadow:0 6px 20px #0004;min-width:250px}
+.save-state{font-size:11px}
+.map-details>summary,.fiche-details>summary{padding:5px 12px!important;font-size:13px!important}
+.grid{padding:6px!important;gap:8px!important}
+#map{height:clamp(300px,56vh,620px)!important;min-height:0!important}
+#list{height:clamp(300px,56vh,620px)!important;max-height:none!important}
+#routeToggle{position:absolute;z-index:900;top:10px;right:56px;padding:5px 10px;font-size:12px}
+.routebox{top:46px!important;left:auto!important;right:10px!important;width:min(250px,calc(100% - 20px))!important}
+.routebox.collapsed{display:none!important}
+.srm-logo{width:24px!important;height:24px!important;border-width:2px!important;font-size:6.5px!important;box-shadow:0 1px 5px #0006!important}
+.tabs:not(.sub-tabs){position:sticky;top:0;z-index:1200;background:var(--bg);flex-wrap:nowrap!important;overflow-x:auto;margin:6px 0 4px!important;scrollbar-width:none}
+.tabs:not(.sub-tabs)::-webkit-scrollbar{display:none}
+.tabs button{white-space:nowrap;padding:7px 12px!important;font-size:13px!important;flex:0 0 auto}
+.pan{margin-top:4px!important}.pan h2{font-size:17px!important;margin:6px 0!important}
+#paramstep .gnav{top:40px!important}
+.rp-form{display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px}.rp-form label,.rp-note{display:flex;flex-direction:column;font-size:12px;color:var(--mut);gap:3px}.rp-note textarea{width:100%}.rp-opts label{display:flex;gap:5px;align-items:center;font-size:13px}
+#rpPreview{display:block;width:100%;height:72vh;margin-top:8px;border:1px solid var(--line);border-radius:12px;background:#fff}#rpPreview[hidden]{display:none}
+@media(max-width:900px){.grid{grid-template-columns:1fr!important}#list{height:auto!important;max-height:190px!important}}
+@media(max-width:760px){
+ header{padding:5px 12px!important}h1{font-size:15px!important}#kpi{display:none!important}
+ #dbStatus{display:none}#globalSite{max-width:44vw}#filtres{flex-wrap:nowrap;overflow-x:auto}#filtres>*{flex:0 0 auto}#filtres label{font-size:12px}
+ #map{height:46vh!important}
+ input,select,textarea{font-size:16px!important}
+ button{min-height:36px}
+ .rf,.action-form,.settings-grid,.site-form{grid-template-columns:1fr 1fr!important}
+ .rp-form{grid-template-columns:1fr 1fr}.rp-form label:first-child{grid-column:1/-1}
+ .kp{padding:6px 10px!important}.kp b{font-size:16px!important}
+ .multi-graphs{grid-template-columns:1fr!important}
+ .action-table thead{display:none}.action-table,.action-table tbody,.action-table tr,.action-table td{display:block;width:100%}
+ .action-table tr{border:1px solid var(--line);border-radius:12px;padding:8px;margin:8px 0;background:var(--card)}
+ .action-table td{border:0!important;padding:3px 0!important}.action-table td::before{content:attr(data-label);display:block;font-size:11px;color:var(--mut)}
+ .action-table,.action-table *{box-sizing:border-box}.action-scroll{overflow:visible!important}.action-table input,.action-table select,.action-table textarea{width:100%;min-width:0}
+ #paramstep table{min-width:480px}
+ .pan{padding:0!important}
+}
+@media print{#compact{display:none}}
+
+.maptools{position:absolute;z-index:900;top:10px;right:56px;display:flex;gap:6px}.maptools button{position:static!important;padding:5px 10px;font-size:12px;box-shadow:0 2px 8px #0003}
+.grid{grid-template-columns:minmax(0,1fr) 200px!important}.grid.nolist{grid-template-columns:minmax(0,1fr)!important}.grid.nolist #list{display:none!important}
+#list{padding:6px!important;font-size:12px!important}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)!important}}
+#siteList{margin:8px 0 12px;max-height:340px;overflow:auto}#siteList th{position:sticky;top:0}
+
+.leg{font-size:10px!important;line-height:1.2!important;padding:4px 7px!important;min-width:0!important;box-shadow:0 1px 6px #0003!important;border-radius:8px!important}
+.leg .leg-title{display:block;cursor:pointer;user-select:none;white-space:nowrap;font-weight:700}
+.leg .leg-title:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:4px}
+.leg .legend-options{display:flex!important;flex-direction:column;gap:0!important;margin-top:3px!important}
+.leg .legend-choice{font-size:10px!important;margin:1px 0!important;white-space:nowrap!important;gap:4px!important}
+.leg .legend-choice input{width:11px!important;min-width:0!important;max-width:11px!important;flex:none!important;height:11px!important;min-height:0!important;padding:0!important;margin:0!important}
+.leg .dot{width:7px!important;height:7px!important;margin:0!important}
+.leg.closed .legend-options{display:none!important}
+</style>
+<script>// ===== Rapport PDF / Word, menu Données, bouton itinéraire =====
+let repNotes={};try{repNotes=JSON.parse(localStorage.getItem('srmcs_rapport_notes'))||{}}catch(e){}
+(()=>{
+const $$=id=>document.getElementById(id);
+const X=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fr=v=>v==null||v===''||(typeof v==='number'&&!Number.isFinite(v))?'–':(typeof v==='number'?(Math.round(v*100)/100).toLocaleString('fr-FR'):String(v));
+const dfr=s=>s?String(s).split('-').reverse().join('/'):'';
+const ok_=v=>v!=null&&Number.isFinite(+v);
+// ---------- courbes (SVG autonome, fond blanc) ----------
+function chart(key,rows,site){const g=G[key];if(!g)return'';const d=D.find(x=>x.n===site)||{},ls=limitsFor(site);
+ const LM={DBO5:[[ls.DBO5,'Limite DBO5']],DCO:[[ls.DCO,'Limite DCO']],MES:[[ls.MES,'Limite MES']],'Rendements':[[ls.rendementMin,'Rendement minimal']],'Débit':[[d.q,'Capacité publiée']],'Azote et phosphore':[[ls.NTK,'NTK max'],[ls.PT,'Pt max']],'pH':[[ls.pHmin,'pH min'],[ls.pHmax,'pH max']]}[key]||[];
+ const lims=LM.filter(a=>ok_(a[0])&&+a[0]>0),pts=g.s.map(([n,f])=>rows.map(f)),vals=pts.flat().filter(ok_);if(!vals.length)return'';
+ const max=key==='pH'?14:Math.max(...vals,...lims.map(a=>+a[0]))*1.12||1,t=rows.map(r=>Date.parse(r.date)),t0=t[0],dt=t[t.length-1]-t0;
+ const x=i=>rows.length>1?(dt?60+(t[i]-t0)/dt*820:60+i/(rows.length-1)*820):470,y=v=>300-v/max*270;
+ let s=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 350" width="900" height="350" font-family="Arial,sans-serif"><rect width="900" height="350" fill="#fff"/>`;
+ for(let i=0;i<=4;i++){const v=max*i/4;s+=`<path d="M60 ${y(v)}H880" stroke="#dde7ea"/><text x="52" y="${y(v)+4}" text-anchor="end" font-size="12" fill="#334">${fr(Math.round(v*10)/10)}</text>`}
+ lims.forEach(([v,l],k)=>{const c=['#dc2626','#b45309'][k%2];s+=`<path d="M60 ${y(+v)}H880" stroke="${c}" stroke-width="2" stroke-dasharray="8 6"/><text x="878" y="${y(+v)-5}" text-anchor="end" font-size="11" fill="${c}">${X(l)} : ${fr(+v)}</text>`});
+ g.s.forEach(([n],k)=>{const col=CL[k%CL.length],p=rows.map((r,i)=>[i,pts[k][i]]).filter(a=>ok_(a[1]));
+  s+=`<polyline fill="none" stroke="${col}" stroke-width="2.5" points="${p.map(([i,v])=>x(i)+','+y(v)).join(' ')}"/>`+p.map(([i,v])=>`<circle cx="${x(i)}" cy="${y(v)}" r="3.5" fill="${col}"/>`).join('')+`<circle cx="${75+k*150}" cy="14" r="5" fill="${col}"/><text x="${85+k*150}" y="18" font-size="12" fill="#334">${X(n)}</text>`});
+ return s+`<text x="60" y="334" font-size="12" fill="#334">${dfr(rows[0].date)}</text>`+(rows.length>1?`<text x="880" y="334" text-anchor="end" font-size="12" fill="#334">${dfr(rows[rows.length-1].date)}</text>`:'')+'</svg>'}
+// ---------- contenu du rapport (blocs communs PDF / Word) ----------
+function blocks(o){const site=o.site,d=D.find(x=>x.n===site)||{n:site},ls=limitsFor(site),B=[];let n=0;const H=t=>B.push({t:'h2',x:(++n)+'. '+t});
+ const rows=(rel[site]||[]).filter(r=>r&&/^\d{4}-\d{2}-\d{2}$/.test(r.date)&&(!o.from||r.date>=o.from)&&(!o.to||r.date<=o.to)).sort((a,b)=>a.date.localeCompare(b.date));
+ const sim=rows.some(r=>r.simule);
+ B.push({t:'title',x:'Rapport de suivi : '+site,sub:`SRM Casablanca-Settat · Période : ${o.from?dfr(o.from):'début'} au ${o.to?dfr(o.to):'dernier relevé'} · Édité le ${new Date().toLocaleDateString('fr-FR')}`});
+ if(sim)B.push({t:'warn',x:'Attention : cette période contient des relevés simulés (données de démonstration).'});
+ const note=(repNotes[site]||'').trim();if(note){H('Commentaire général');B.push({t:'note',x:note})}
+ if(o.fiche){H('Fiche de la station');const kv=[['Province / préfecture',d.pr],['Statut',(T[d.t]||[])[0]],['Procédé',d.f],['Capacité publiée',d.q?fmt(d.q)+' m³/j':'Non publiée']];Object.entries(d.i||{}).forEach(e=>kv.push(e));B.push({t:'table',head:['Rubrique','Valeur'],rows:kv.filter(r=>r[1]!=null&&r[1]!=='').map(r=>[r[0],String(r[1])]),w:[3,7]})}
+ H('Synthèse de conformité');
+ const PAR=[['DBO5 sortie (mg/L)','dbos',v=>v<=ls.DBO5,'≤ '+ls.DBO5],['DCO sortie (mg/L)','dcos',v=>v<=ls.DCO,'≤ '+ls.DCO],['MES sortie (mg/L)','mess',v=>v<=ls.MES,'≤ '+ls.MES],['NTK sortie (mg/L)','ntk',v=>v<=ls.NTK,'≤ '+ls.NTK],['Pt sortie (mg/L)','pt',v=>v<=ls.PT,'≤ '+ls.PT],['pH sortie','ph',v=>v>=ls.pHmin&&v<=ls.pHmax,ls.pHmin+' à '+ls.pHmax]];
+ const sy=[],ex=[];
+ PAR.forEach(([l,k,f,lim])=>{const v=rows.filter(r=>ok_(r[k]));if(!v.length)return;const bad=v.filter(r=>!f(+r[k]));bad.forEach(r=>ex.push([dfr(r.date),l,fr(+r[k]),lim]));sy.push([l,lim,String(v.length),String(v.length-bad.length),Math.round((v.length-bad.length)/v.length*100)+' %',fr(v.reduce((s,r)=>s+ +r[k],0)/v.length)])});
+ const rv=rows.map(r=>({date:r.date,v:rd(r,'dboe','dbos')})).filter(a=>a.v!=null);
+ if(rv.length&&ok_(ls.rendementMin)){const bad=rv.filter(a=>a.v<ls.rendementMin);bad.forEach(a=>ex.push([dfr(a.date),'Rendement DBO5 (%)',fr(a.v),'≥ '+ls.rendementMin]));sy.push(['Rendement DBO5 (%)','≥ '+ls.rendementMin,String(rv.length),String(rv.length-bad.length),Math.round((rv.length-bad.length)/rv.length*100)+' %',fr(rv.reduce((s,a)=>s+a.v,0)/rv.length)])}
+ B.push({t:'p',x:`${rows.length} relevé(s) sur la période.`});
+ if(sy.length){B.push({t:'table',head:['Paramètre','Seuil','Mesures','Conformes','Taux','Moyenne'],rows:sy,w:[3.2,1.6,1.1,1.3,1,1.2]});
+  if(ex.length)B.push({t:'p',x:`Dépassements relevés (${ex.length}) :`},{t:'table',head:['Date','Paramètre','Valeur','Seuil'],rows:ex.slice(0,25),w:[2,4,2,2]}),ex.length>25&&B.push({t:'p',x:`… et ${ex.length-25} autre(s) dépassement(s).`});else B.push({t:'p',x:'Aucun dépassement sur la période.'})}
+ else B.push({t:'p',x:'Aucune mesure de sortie sur la période.'});
+ if(o.courbes){H('Courbes');const keys=(curvePrefs[site]&&curvePrefs[site].length?curvePrefs[site]:Object.keys(G));let c=0;
+  if(rows.length)keys.forEach(k=>{const s=chart(k,rows,site);if(s){c++;B.push({t:'chart',x:k+' ('+G[k].u+')',svg:s})}});
+  if(!c)B.push({t:'p',x:'Pas de données à tracer sur la période.'})}
+ if(o.releves){H('Relevés');if(rows.length)B.push({t:'table',head:COL.map(c=>c[1]),rows:rows.map(r=>COL.map(([k])=>k==='date'?dfr(r.date):fr(ok_(r[k])?+r[k]:null))),small:1});else B.push({t:'p',x:'Aucun relevé sur la période.'})}
+ if(o.actions){H('Plan d’action');const a=actionData[site]||[];
+  if(a.length){B.push({t:'table',head:['Action','Qui','Quoi','Quand','Avancement','Commentaire'],rows:a.map(r=>[r.action,r.qui,r.quoi,dfr(r.quand),r.avancement,r.commentaire].map(v=>v||'')),w:[2.4,1.3,2,1.2,1.2,3]});
+   const cm=a.filter(r=>(r.commentaire||'').trim());if(cm.length){B.push({t:'p',x:'Commentaires par action :',b:1});cm.forEach(r=>B.push({t:'note',x:(r.action||'Action')+' : '+r.commentaire}))}}
+  else B.push({t:'p',x:'Aucune action enregistrée pour ce site.'})}
+ if(o.equipe){H('Organigramme');const tm=all[site]||[],L=[];const walk=(p,l)=>tm.filter(m=>m.parent===p).forEach(m=>{L.push([('— ').repeat(l)+(m.f||''),((m.p||'')+' '+(m.n||'')).trim()||'Poste vacant',m.t||'']);walk(m.id,l+1)});walk(null,0);
+  if(L.length)B.push({t:'table',head:['Poste','Titulaire','Téléphone'],rows:L,w:[4,3.5,2.5]});else B.push({t:'p',x:'Aucun organigramme saisi pour ce site.'})}
+ return B}
+const OPT=()=>({site:$$('rpSite').value,from:$$('rpFrom').value,to:$$('rpTo').value,fiche:$$('rpFiche').checked,courbes:$$('rpCourbes').checked,releves:$$('rpReleves').checked,actions:$$('rpActions').checked,equipe:$$('rpEquipe').checked});
+// ---------- rendu HTML (aperçu et PDF) ----------
+const CSSR='*{box-sizing:border-box}body{font:11pt/1.4 Arial,sans-serif;color:#0b2a33;margin:0}@page{size:A4;margin:14mm}h1{font-size:19pt;color:#00589c;border-bottom:3px solid #5ba829;padding-bottom:4px;margin:0 0 4px}h2{font-size:13pt;color:#00589c;margin:16px 0 6px;break-after:avoid}table{border-collapse:collapse;width:100%;font-size:9pt;margin:6px 0}th,td{border:1px solid #bbd3e6;padding:3px 6px;text-align:left;vertical-align:top}th{background:#00589c;color:#fff}tr{break-inside:avoid}thead{display:table-header-group}.fig{break-inside:avoid;margin:8px 0}.fig b{display:block;font-size:10pt;margin-bottom:2px}.fig svg{width:100%;height:auto;border:1px solid #dde7ea}.note{border-left:4px solid #e8890c;background:#fff4dc;padding:6px 10px;margin:6px 0;white-space:pre-wrap}.sub{color:#55727a;font-size:9pt;margin:0 0 8px}.warn{color:#b3402f;font-weight:bold}.sm td,.sm th{font-size:8pt;padding:2px 4px}';
+function html(B){return B.map(b=>b.t==='title'?`<h1>${X(b.x)}</h1><p class="sub">${X(b.sub)}</p>`:b.t==='h2'?`<h2>${X(b.x)}</h2>`:b.t==='p'?`<p${b.b?' style="font-weight:bold"':''}>${X(b.x)}</p>`:b.t==='warn'?`<p class="warn">${X(b.x)}</p>`:b.t==='note'?`<div class="note">${X(b.x)}</div>`:b.t==='chart'?`<div class="fig"><b>${X(b.x)}</b>${b.svg}</div>`:
+ `<table${b.small?' class="sm"':''}><thead><tr>${b.head.map(c=>`<th>${X(c)}</th>`).join('')}</tr></thead><tbody>${b.rows.map(r=>`<tr>${r.map(c=>`<td>${X(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`).join('')}
+window.reportHtml=o=>'<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Rapport '+X((o||OPT()).site)+'</title><style>'+CSSR+'</style></head><body>'+html(blocks(o||OPT()))+'</body></html>';
+// ---------- Word (.docx écrit à la main, sans bibliothèque) ----------
+const CT=(()=>{const t=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+const crc=u=>{let c=~0;for(let i=0;i<u.length;i++)c=CT[(c^u[i])&255]^(c>>>8);return(~c)>>>0};
+function zip(files){const enc=new TextEncoder(),ch=[],cd=[],u16=v=>[v&255,v>>8&255],u32=v=>[v&255,v>>8&255,v>>16&255,v>>>24&255];let off=0;
+ for(const f of files){const nm=enc.encode(f.name),dt=f.data,c=crc(dt);
+  const lh=Uint8Array.from([0x50,0x4b,3,4,...u16(20),...u16(0x0800),...u16(0),...u16(0),...u16(0x21),...u32(c),...u32(dt.length),...u32(dt.length),...u16(nm.length),...u16(0)]);ch.push(lh,nm,dt);
+  cd.push(Uint8Array.from([0x50,0x4b,1,2,...u16(20),...u16(20),...u16(0x0800),...u16(0),...u16(0),...u16(0x21),...u32(c),...u32(dt.length),...u32(dt.length),...u16(nm.length),...u16(0),...u16(0),...u16(0),...u16(0),...u32(0),...u32(off)]),nm);off+=lh.length+nm.length+dt.length}
+ const cl=cd.reduce((s,a)=>s+a.length,0),end=Uint8Array.from([0x50,0x4b,5,6,...u16(0),...u16(0),...u16(files.length),...u16(files.length),...u32(cl),...u32(off),...u16(0)]);
+ return new Blob([...ch,...cd,end],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'})}
+const png=svg=>new Promise((res,rej)=>{const im=new Image();im.onload=()=>{const c=document.createElement('canvas');c.width=1800;c.height=700;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,1800,700);g.drawImage(im,0,0,1800,700);c.toBlob(b=>b?b.arrayBuffer().then(a=>res(new Uint8Array(a))):rej(Error('png')),'image/png')};im.onerror=()=>rej(Error('svg'));im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg)});
+const W=s=>String(s??'').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const run=(t,o={})=>`<w:r><w:rPr>${o.b?'<w:b/>':''}${o.c?`<w:color w:val="${o.c}"/>`:''}<w:sz w:val="${o.sz||21}"/></w:rPr>${String(t).split('\n').map((l,i)=>(i?'<w:br/>':'')+`<w:t xml:space="preserve">${W(l)}</w:t>`).join('')}</w:r>`;
+const para=(t,o={})=>`<w:p><w:pPr>${o.keep?'<w:keepNext/>':''}${o.shd?`<w:pBdr><w:left w:val="single" w:sz="24" w:space="6" w:color="E8890C"/></w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="${o.shd}"/>`:''}${o.bb?'<w:pBdr><w:bottom w:val="single" w:sz="18" w:space="4" w:color="5BA829"/></w:pBdr>':''}<w:spacing w:before="${o.before||0}" w:after="${o.after??100}"/>${o.jc?`<w:jc w:val="${o.jc}"/>`:''}</w:pPr>${run(t,o)}</w:p>`;
+function tbl(head,rows,w,small){const TW=9906,ws=(w||head.map(()=>1)),sum=ws.reduce((a,b)=>a+b,0),cw=ws.map(x=>Math.round(x/sum*TW)),sz=small?15:18;
+ const cell=(t,i,hd)=>`<w:tc><w:tcPr><w:tcW w:w="${cw[i]}" w:type="dxa"/>${hd?'<w:shd w:val="clear" w:color="auto" w:fill="00589C"/>':''}</w:tcPr>${para(t,{sz,b:hd,c:hd?'FFFFFF':'0B2A33',after:0})}</w:tc>`;
+ const bd=['top','left','bottom','right','insideH','insideV'].map(s=>`<w:${s} w:val="single" w:sz="4" w:color="BBD3E6"/>`).join('');
+ return `<w:tbl><w:tblPr><w:tblW w:w="${TW}" w:type="dxa"/><w:tblBorders>${bd}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="70" w:type="dxa"/><w:right w:w="70" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${cw.map(c=>`<w:gridCol w:w="${c}"/>`).join('')}</w:tblGrid><w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>${head.map((h,i)=>cell(h,i,1)).join('')}</w:tr>${rows.map(r=>`<w:tr><w:trPr><w:cantSplit/></w:trPr>${r.map((c,i)=>cell(c,i,0)).join('')}</w:tr>`).join('')}</w:tbl>${para('',{after:60})}`}
+async function docx(B){const files=[],imgs=[];let body='',id=0;
+ for(const b of B){if(b.t==='title')body+=para(b.x,{b:1,sz:38,c:'00589C',bb:1,after:60})+para(b.sub,{sz:18,c:'55727A',after:160});
+  else if(b.t==='h2')body+=para(b.x,{b:1,sz:26,c:'00589C',before:240,after:100,keep:1});
+  else if(b.t==='p')body+=para(b.x,{b:b.b});else if(b.t==='warn')body+=para(b.x,{b:1,c:'B3402F'});else if(b.t==='note')body+=para(b.x,{shd:'FFF4DC',after:80});
+  else if(b.t==='chart'){const data=await png(b.svg),n=++id,rid='rIdI'+n;files.push({name:`word/media/c${n}.png`,data});imgs.push(`<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/c${n}.png"/>`);
+   const cx=5900000,cy=Math.round(cx*350/900);body+=para(b.x,{b:1,sz:20,keep:1,after:40})+`<w:p><w:pPr><w:keepLines/><w:jc w:val="center"/><w:spacing w:after="120"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${n}" name="Courbe ${n}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${n}" name="c${n}.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`}
+  else body+=tbl(b.head,b.rows,b.w,b.small)}
+ const NS='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"',HD='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',E=new TextEncoder();
+ const add=(n,s)=>files.unshift({name:n,data:E.encode(s)});
+ add('word/footer1.xml',`${HD}<w:ftr ${NS}><w:p><w:pPr><w:jc w:val="right"/></w:pPr>${run('SRM Casablanca-Settat · Page ',{sz:16,c:'55727A'})}<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:ftr>`);
+ add('word/_rels/document.xml.rels',`${HD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdF" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>${imgs.join('')}</Relationships>`);
+ add('word/document.xml',`${HD}<w:document ${NS}><w:body>${body}<w:sectPr><w:footerReference w:type="default" r:id="rIdF"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1000" w:right="1000" w:bottom="1000" w:left="1000" w:header="500" w:footer="500" w:gutter="0"/></w:sectPr></w:body></w:document>`);
+ add('_rels/.rels',`${HD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
+ add('[Content_Types].xml',`${HD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>`);
+ return zip(files)}
+window.reportDocx=async o=>docx(blocks(o||OPT()));
+// ---------- interface ----------
+const msg=t=>{$$('rpMsg').textContent=t};
+const fname=(o,e)=>('Rapport_'+o.site.normalize('NFD').replace(/[\u0300-\u036f]/g,'')+'_'+new Date().toISOString().slice(0,10)).replace(/[^\w\-]+/g,'_')+'.'+e;
+function fill(){const s=$$('rpSite'),cur=s.value||rsite;s.innerHTML='';D.map(d=>d.n).sort((a,b)=>a.localeCompare(b,'fr')).forEach(n=>s.add(new Option(n,n)));s.value=D.some(d=>d.n===cur)?cur:rsite;$$('rpNote').value=repNotes[s.value]||''}
+let ready=false;
+window.initReport=()=>{if(!ready){ready=true;
+ $$('rpSite').onchange=()=>{$$('rpNote').value=repNotes[$$('rpSite').value]||'';$$('rpPreview').replaceChildren()};
+ $$('rpNote').oninput=()=>{const s=$$('rpSite').value,v=$$('rpNote').value;if(v.trim())repNotes[s]=v;else delete repNotes[s];try{localStorage.setItem('srmcs_rapport_notes',JSON.stringify(repNotes));if(typeof queueDatabaseSave==='function')queueDatabaseSave()}catch(e){msg('Commentaire non enregistré : stockage indisponible.')}};
+ const page=()=>window.reportHtml(OPT());
+ $$('rpView').onclick=()=>{try{const f=$$('rpPreview');f.hidden=false;f.srcdoc=page();f.scrollIntoView({behavior:'smooth',block:'start'});msg('Aperçu mis à jour.')}catch(e){msg('Aperçu impossible : '+e.message)}};
+ $$('rpOpen').onclick=()=>{try{const w=window.open(URL.createObjectURL(new Blob([page()],{type:'text/html;charset=utf-8'})),'_blank');msg(w?'Rapport ouvert : utilisez Ctrl+P pour l’enregistrer en PDF.':'Fenêtre bloquée par le navigateur : autorisez les fenêtres pour ce site.')}catch(e){msg('Ouverture impossible : '+e.message)}};
+ $$('rpPdf').onclick=()=>{try{const f=document.createElement('iframe');f.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0';f.onload=()=>{setTimeout(()=>{try{f.contentWindow.focus();f.contentWindow.print();msg('Choisissez « Enregistrer au format PDF » dans la fenêtre d’impression.')}catch(e){msg('Impression impossible : utilisez « Ouvrir dans un onglet ».')}setTimeout(()=>f.remove(),120000)},300)};f.srcdoc=page();document.body.append(f)}catch(e){msg('Génération impossible : '+e.message)}};
+ $$('rpDoc').onclick=async()=>{const o=OPT();msg('Génération du Word…');try{const b=await docx(blocks(o)),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=fname(o,'docx');document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);msg('Fichier Word généré.')}catch(e){msg('Génération impossible : '+e.message)}}}
+ fill()};
+// ---------- menu Données et itinéraire ----------
+document.addEventListener('click',e=>{const m=document.querySelector('.datamenu');if(m&&m.open&&!m.contains(e.target))m.open=false});
+let UI={};try{UI=JSON.parse(localStorage.getItem('srmcs_ui'))||{}}catch(e){}
+const saveUI=()=>{try{localStorage.setItem('srmcs_ui',JSON.stringify(UI))}catch(e){}};
+const mapFix=()=>setTimeout(()=>{try{if(typeof map!=='undefined'&&map&&map.invalidateSize)map.invalidateSize()}catch(e){}},60);
+const rb=$$('routeBox'),tg=$$('routeToggle');if(rb&&tg){const set=o=>{rb.classList.toggle('collapsed',!o);tg.setAttribute('aria-expanded',String(o));tg.textContent=o?'🧭 Masquer l’itinéraire':'🧭 Itinéraire'};set(UI.route!==undefined?UI.route:window.innerWidth>900);tg.onclick=()=>{const o=rb.classList.contains('collapsed');set(o);UI.route=o;saveUI()}}
+const gr=document.querySelector('.grid'),lt=$$('listToggle');if(gr&&lt){const set=o=>{gr.classList.toggle('nolist',!o);lt.setAttribute('aria-expanded',String(o));lt.textContent=o?'☰ Masquer les sites':'☰ Sites';mapFix()};set(UI.list!==undefined?UI.list:window.innerWidth>900);lt.onclick=()=>{const o=gr.classList.contains('nolist');set(o);UI.list=o;saveUI()}}
+})();
+</script>
+<script>// ===== Paramétrage : modification des informations des sites enregistrés =====
+(()=>{const $$=id=>document.getElementById(id),form=$$('newSiteForm');if(!form)return;
+const X=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ST={j:'À confirmer',s:'En service',w:'Travaux',p:'Prétraitement'};
+const list=document.createElement('div');list.id='siteList';form.before(list);
+const cancel=document.createElement('button');cancel.type='button';cancel.id='siteEditCancel';cancel.textContent='Annuler la modification';cancel.hidden=true;form.querySelector('button[type=submit]').after(cancel);
+const submit=form.querySelector('button[type=submit]'),hint=form.querySelector('.save-state'),hint0=hint.textContent;
+function renderList(){list.innerHTML='<table class="nt"><thead><tr><th>Site</th><th>Province</th><th>Procédé</th><th>Statut</th><th>Capacité (m³/j)</th><th>GPS</th><th></th></tr></thead><tbody>'+D.map(d=>`<tr><td>${X(d.n)}${customSites.some(c=>c===d||(c.n===d.n&&c.ov))?' <small class="note">(modifié)</small>':''}</td><td>${X(d.pr)}</td><td>${X(d.f)}</td><td>${X(ST[d.t]||d.t)}</td><td>${d.q?fmt(d.q):''}</td><td>${(d.c||[]).map(v=>Number(v).toFixed(4)).join(', ')}</td><td><button type="button" data-n="${X(d.n)}">✎ Modifier</button></td></tr>`).join('')+'</tbody></table>'}
+function leave(){delete form.dataset.edit;form.elements.n.readOnly=false;form.elements.address.required=true;submit.textContent='Enregistrer le site';cancel.hidden=true;hint.textContent=hint0;form.reset()}
+list.onclick=e=>{const b=e.target.closest('button[data-n]');if(!b)return;const d=D.find(x=>x.n===b.dataset.n);if(!d)return;const f=form.elements;
+ form.hidden=false;form.dataset.edit=d.n;f.n.value=d.n;f.n.readOnly=true;f.address.required=false;f.address.value=(d.i&&d.i.Adresse)||'';f.pr.value=d.pr||'';f.f.value=d.f==='À préciser'?'':(d.f||'');f.lat.value=d.c[0];f.lon.value=d.c[1];f.q.value=d.q??'';f.t.value=d.t;
+ submit.textContent='Enregistrer les modifications';cancel.hidden=false;hint.textContent='Modification de « '+d.n+' ». Le nom identifie le site dans toutes les données : il ne peut pas être changé.';form.scrollIntoView({behavior:'smooth',block:'center'});f.pr.focus()};
+cancel.onclick=()=>{leave();form.hidden=true};
+form.addEventListener('submit',e=>{if(!form.dataset.edit)return;e.preventDefault();e.stopImmediatePropagation();
+ const f=form.elements,d=D.find(x=>x.n===form.dataset.edit),lat=Number(f.lat.value),lon=Number(f.lon.value);if(!d)return;
+ if(!f.lat.value||!f.lon.value||!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180){alert('Coordonnées GPS invalides.');return}
+ Object.assign(d,{pr:f.pr.value.trim(),c:[lat,lon],t:f.t.value,f:f.f.value.trim()||'À préciser',i:{...(d.i||{}),...(f.address.value.trim()?{Adresse:f.address.value.trim()}:{})}});
+ if(f.q.value!==''&&Number.isFinite(Number(f.q.value))&&Number(f.q.value)>=0)d.q=Number(f.q.value);else delete d.q;
+ const k=customSites.findIndex(c=>c.n===d.n);if(k<0)customSites.push({...JSON.parse(JSON.stringify(d)),ov:true});else if(customSites[k]!==d)customSites[k]={...JSON.parse(JSON.stringify(d)),ov:customSites[k].ov||undefined};
+ try{localStorage.setItem(CUSTOM_KEY,JSON.stringify(customSites))}catch(x){alert('Stockage local indisponible : exportez les données.')}
+ if(typeof queueDatabaseSave==='function')queueDatabaseSave();
+ const n=d.n;refreshSiteSelectors();draw(false);if(typeof selectGlobalSite==='function')selectGlobalSite(n);else show(d,true);
+ leave();form.hidden=true;alert('Informations du site « '+n+' » enregistrées.')},true);
+const _r=refreshSiteSelectors;refreshSiteSelectors=function(){_r.apply(this,arguments);renderList()};renderList();
+})();
+</script>
+<script>(()=>{let UI={};try{UI=JSON.parse(localStorage.getItem('srmcs_ui'))||{}}catch(e){}
+const apply=l=>{const closed=l.classList.contains('closed'),t=l.querySelector('.leg-title');if(t){t.setAttribute('aria-expanded',String(!closed));t.textContent=(closed?'▸ ':'▾ ')+'Afficher les sites'}};
+window.initLegend=()=>{const l=document.querySelector('.leg');if(!l)return;l.classList.toggle('closed',UI.legend===false||(UI.legend===undefined&&window.innerWidth<=900));apply(l)};
+const toggle=t=>{const l=t.closest('.leg');l.classList.toggle('closed');apply(l);try{const u=JSON.parse(localStorage.getItem('srmcs_ui'))||{};u.legend=!l.classList.contains('closed');localStorage.setItem('srmcs_ui',JSON.stringify(u))}catch(e){}};
+document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('.leg-title');if(t){e.stopPropagation();toggle(t)}});
+document.addEventListener('keydown',e=>{const t=e.target.closest&&e.target.closest('.leg-title');if(t&&(e.key==='Enter'||e.key===' ')){e.preventDefault();toggle(t)}});
+window.initLegend()})();</script>
+<!-- module-acces-astreinte-hse -->
+<style>
+#axLogin{position:fixed;inset:0;z-index:5000;background:linear-gradient(135deg,#033b4a,#007c89);display:flex;align-items:center;justify-content:center;padding:16px}
+#axLogin[hidden]{display:none}#axLogin form{background:var(--card);border-radius:16px;padding:24px;width:min(360px,100%);display:grid;gap:12px}
+.ax label{display:grid;gap:3px;font-size:12px;color:var(--mut)}.ax input,.ax select,.ax textarea,#axLogin input{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 10px;min-width:0;width:100%}
+.ax form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;align-items:end;margin:10px 0}.ax .wide{grid-column:1/-1}
+.ax input[type=checkbox]{width:18px;height:18px}.ax .chk{display:flex;align-items:center;gap:8px}
+.ax table{border-collapse:collapse;width:100%}.ax th,.ax td{border:1px solid var(--line);padding:5px 7px;text-align:left;vertical-align:top}
+.ax .sc{overflow-x:auto}.axcal td,.axcal th{text-align:center;min-width:28px;font-size:11px}.axcal td:first-child{text-align:left;white-space:nowrap}.axcal .we{background:var(--line)}
+.axnav{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;align-items:center}#axWho{display:flex;justify-content:flex-end;gap:8px;align-items:center;margin-bottom:6px}
+body.ax-user [data-t=parametrage],body.ax-user [data-t=axusers],body.ax-user .datamenu,body.ax-user #parametrage,body.ax-user #sites,body.ax-user #reglages{display:none!important}
+</style>
+<div id="axLogin"><form><h2>Connexion SRM-CS</h2><input name="u" placeholder="Nom d’utilisateur" autocomplete="username" required><input name="p" type="password" placeholder="Mot de passe ou code d’accès" autocomplete="current-password" required><button>Se connecter</button><p id="axErr" role="alert" style="color:#dc2626"></p></form></div>
+<script>
+(()=>{
+const q=(s,r=document)=>r.querySelector(s),get=(k,d=[])=>{try{return JSON.parse(localStorage.getItem('srmcs_'+k))||d}catch(e){return d}},
+set=(k,v)=>{try{localStorage.setItem('srmcs_'+k,JSON.stringify(v));return true}catch(e){alert('Enregistrement impossible dans ce navigateur.');return false}},
+esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6),
+hash=s=>{let a=0xdeadbeef,b=0x41c6ce57;for(let n=0;n<500;n++)for(const c of s){a=Math.imul(a^c.charCodeAt(0),2654435761);b=Math.imul(b^c.charCodeAt(0),1597334677)}return(a>>>0).toString(16)+(b>>>0).toString(16)},
+fr=d=>d.split('-').reverse().join('/'),iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+let users=get('users');
+if(!users.some(u=>u.login==='admin')){users.push({login:'admin',nom:'Administrateur',role:'admin',h:hash('admin,123')});set('users',users)}
+let me=null;try{me=users.find(u=>u.login===sessionStorage.getItem('srmcs_session'))}catch(e){}
+const lock=v=>{q('#axLogin').hidden=!v;document.querySelectorAll('header,main').forEach(e=>e.inert=v);document.body.style.overflow=v?'hidden':''};
+q('#axLogin form').onsubmit=e=>{e.preventDefault();const f=e.target,u=get('users').find(u=>u.login===f.u.value.trim().toLowerCase()&&u.h===hash(f.p.value));
+ if(!u){q('#axErr').textContent='Nom d’utilisateur ou mot de passe incorrect.';return}try{sessionStorage.setItem('srmcs_session',u.login)}catch(x){}me=u;f.reset();start()};
+lock(true);if(me)start();
+
+function start(){
+lock(false);const admin=me.role==='admin';document.body.classList.toggle('ax-user',!admin);
+const main=q('main'),tabs=q('.tabs:not(.sub-tabs)');
+main.insertAdjacentHTML('afterbegin',`<div id="axWho">👤 ${esc(me.nom)} (${admin?'administrateur':'utilisateur'}) <button id="axOut">Se déconnecter</button></div>`);
+q('#axOut').onclick=()=>{try{sessionStorage.removeItem('srmcs_session')}catch(e){}location.reload()};
+const pane=(id,title,html)=>{const b=document.createElement('button');b.type='button';b.dataset.t=id;b.textContent=title;b.setAttribute('aria-selected','false');tabs.append(b);
+ main.insertAdjacentHTML('beforeend',`<section id="${id}" class="pan ax" hidden>${html}</section>`);
+ b.onclick=()=>{document.querySelectorAll('.pan').forEach(p=>p.hidden=p.id!==id);tabs.querySelectorAll('button').forEach(x=>x.setAttribute('aria-selected',String(x===b)));render()}};
+const sites=()=>[...new Set(D.map(d=>d.n))].sort((a,b)=>a.localeCompare(b,'fr'));
+const siteSel=()=>`<label>Site<select name="site" required></select></label>`;
+const color=n=>`hsl(${[...n].reduce((a,c)=>(a*31+c.charCodeAt(0))%360,7)} 65% 38%)`;
+
+pane('axast','Astreinte',`<div class="axnav"><button data-v="v1">Saisir le planning</button><button data-v="v2">Planning d’astreinte</button><button data-v="v3">Sorties d’astreinte</button></div>
+<div data-p="v1"><form id="fPlan">${siteSel()}<label>Nom et prénom<input name="nom" required></label><label>Date de début<input type="date" name="d1" required></label><label>Date de fin<input type="date" name="d2" required></label><button>Enregistrer</button></form><div class="sc" id="lPlan"></div></div>
+<div data-p="v2" hidden><div class="axnav"><button id="mPrev">◀</button><b id="mName"></b><button id="mNext">▶</button></div><div class="sc" id="cal"></div></div>
+<div data-p="v3" hidden><form id="fOut">${siteSel()}<label>Date<input type="date" name="date" required></label><label class="wide">Incident<input name="incident" required></label><label class="chk"><input type="checkbox" name="sortie">Sortie sur site</label><label>Heure début<input type="time" name="h1" required></label><label>Heure fin<input type="time" name="h2" required></label><label class="wide">Action effectuée<textarea name="action" rows="3" required></textarea></label><button>Enregistrer</button></form><button class="csv" data-k="sorties">Exporter CSV</button><div class="sc" id="lOut"></div></div>`);
+
+pane('axhse','🔒 Remontées HSE',`<h2>Remontées HSE</h2><form id="fHse">${siteSel()}<label>Type<select name="type"><option>Presque accident</option><option>Risque d’accident</option></select></label><label>Date<input type="date" name="date" required></label><label>Gravité potentielle<select name="grav"><option>Faible</option><option>Moyenne</option><option>Élevée</option></select></label><label class="wide">Lieu précis et description<textarea name="desc" rows="3" required></textarea></label><label class="wide">Action immédiate ou proposée<input name="action"></label><button>Enregistrer la remontée</button></form><button class="csv" data-k="hse">Exporter CSV</button><div class="sc" id="lHse"></div>`);
+
+if(admin)pane('axusers','Utilisateurs',`<h2>Utilisateurs</h2><form id="fUser"><label>Nom et prénom<input name="nom" required></label><label>Nom d’utilisateur<input name="login" required></label><button>Créer et générer le code</button></form><p id="code" role="status" style="font-weight:600"></p><div class="sc" id="lUsers"></div><form id="fPwd"><label>Nouveau mot de passe admin<input type="password" name="p" minlength="8" required></label><button>Changer</button></form><div class="axnav"><button id="bkOut">Sauvegarder comptes, astreintes et HSE</button><label>Restaurer<input type="file" id="bkIn" accept=".json"></label></div>`);
+
+const table=(head,rows,empty)=>rows.length?`<table><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</table>`:`<p>${empty}</p>`;
+const del=(k,id)=>`<button data-del="${k}" data-id="${esc(id)}">Supprimer</button>`;
+const mine=k=>get(k).filter(x=>admin||x.by===me.login).sort((a,b)=>b.date.localeCompare(a.date));
+let month=new Date();month.setDate(1);
+function render(){
+ document.querySelectorAll('.ax select[name=site]').forEach(s=>{const v=s.value;s.innerHTML=sites().map(n=>`<option>${esc(n)}</option>`).join('');if(v)s.value=v});
+ const plan=get('astreinte').sort((a,b)=>a.d1.localeCompare(b.d1));
+ q('#lPlan').innerHTML=table(['Site','Nom','Début','Fin',''],plan.map(p=>[esc(p.site),esc(p.nom),fr(p.d1),fr(p.d2),admin||p.by===me.login?del('astreinte',p.id):'']),'Aucune période saisie. Ajoutez la première ci-dessus.');
+ const y=month.getFullYear(),m=month.getMonth(),days=[...Array(new Date(y,m+1,0).getDate())].map((_,i)=>new Date(y,m,i+1));
+ q('#mName').textContent=month.toLocaleDateString('fr-FR',{month:'long',year:'numeric'});
+ const shown=plan.filter(p=>p.d1<=iso(days.at(-1))&&p.d2>=iso(days[0])),we=d=>d.getDay()%6?'':' class="we"';
+ q('#cal').innerHTML=shown.length?`<table class="axcal"><tr><th>Site</th>${days.map(d=>`<th${we(d)}>${d.getDate()}</th>`).join('')}</tr>${[...new Set(shown.map(p=>p.site))].sort().map(s=>`<tr><td>${esc(s)}</td>${days.map(d=>{const on=shown.filter(p=>p.site===s&&p.d1<=iso(d)&&p.d2>=iso(d));return on.length?`<td style="color:#fff;background:${color(on[0].nom)}" title="${esc(on.map(p=>p.nom).join(', '))}">${esc(on.map(p=>p.nom.split(/\s+/).map(w=>w[0]).join('').toUpperCase()).join('/'))}</td>`:`<td${we(d)}></td>`}).join('')}</tr>`).join('')}</table><div class="axnav">${[...new Set(shown.map(p=>p.nom))].map(n=>`<span><span class="dot" style="background:${color(n)}"></span>${esc(n)}</span>`).join('')}</div>`:'<p>Aucune astreinte planifiée ce mois-ci.</p>';
+ q('#lOut').innerHTML=table(['Date','Site','Incident','Sortie','Début','Fin','Durée','Action','Saisi par',''],mine('sorties').map(o=>{let t=(Date.parse('2000-01-01T'+o.h2)-Date.parse('2000-01-01T'+o.h1))/60000;if(t<0)t+=1440;return[fr(o.date),esc(o.site),esc(o.incident),o.sortie?'Oui':'Non',o.h1,o.h2,`${t/60|0} h ${String(t%60).padStart(2,'0')}`,esc(o.action),esc(o.nom),admin?del('sorties',o.id):'']}),'Aucune sortie enregistrée.');
+ q('#lHse').innerHTML=table(['Date','Site','Type','Gravité','Description','Action','Déclarant','Statut'],mine('hse').map(h=>[fr(h.date),esc(h.site),esc(h.type),h.grav,esc(h.desc),esc(h.action),esc(h.nom),admin?`<select data-st="${h.id}">${['Ouverte','En cours','Clôturée'].map(s=>`<option${s===h.statut?' selected':''}>${s}</option>`).join('')}</select>`:h.statut||'Ouverte']),'Aucune remontée enregistrée.');
+ if(admin)q('#lUsers').innerHTML=table(['Nom','Utilisateur','Rôle',''],get('users').map(u=>[esc(u.nom),esc(u.login),u.role==='admin'?'Admin':'Utilisateur',u.role==='admin'?'':`<button data-code="${esc(u.login)}">Nouveau code</button> ${del('users',u.login)}`]),'');
+}
+const submit=(id,fn)=>{const f=q(id);if(f)f.onsubmit=e=>{e.preventDefault();if(fn(Object.fromEntries(new FormData(f)))!==false){f.reset();render()}}};
+const add=(k,o)=>set(k,[...get(k),{...o,id:uid(),by:me.login}]);
+submit('#fPlan',o=>{if(o.d2<o.d1){alert('La date de fin précède la date de début.');return false}
+ if(get('astreinte').some(p=>p.site===o.site&&p.d1<=o.d2&&p.d2>=o.d1)&&!confirm('Une astreinte existe déjà sur ce site pour ces dates. Ajouter quand même ?'))return false;return add('astreinte',o)});
+submit('#fOut',o=>add('sorties',{...o,sortie:!!o.sortie,nom:me.nom}));
+submit('#fHse',o=>add('hse',{...o,nom:me.nom,statut:'Ouverte'}));
+const newCode=()=>[...crypto.getRandomValues(new Uint8Array(8))].map(n=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n%32]).join('');
+const show=(l,c)=>q('#code').textContent=`Code d’accès de ${l} : ${c} (notez-le, il ne sera plus affiché)`;
+submit('#fUser',o=>{const l=o.login.trim().toLowerCase(),all=get('users');if(all.some(u=>u.login===l)){alert('Ce nom d’utilisateur existe déjà.');return false}const c=newCode();set('users',[...all,{login:l,nom:o.nom,role:'user',h:hash(c)}]);show(l,c)});
+submit('#fPwd',o=>{set('users',get('users').map(u=>u.login==='admin'?{...u,h:hash(o.p)}:u));alert('Mot de passe modifié.')});
+main.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.v)document.querySelectorAll('[data-p]').forEach(p=>p.hidden=p.dataset.p!==d.v);
+ if(b.id==='mPrev'||b.id==='mNext'){month.setMonth(month.getMonth()+(b.id==='mPrev'?-1:1));render()}
+ if(d.del&&confirm('Supprimer cet élément ?')){set(d.del,get(d.del).filter(x=>(x.id||x.login)!==d.id));render()}
+ if(d.code){const c=newCode();set('users',get('users').map(u=>u.login===d.code?{...u,h:hash(c)}:u));show(d.code,c)}
+ if(b.classList.contains('csv')){const r=mine(d.k);if(!r.length)return alert('Rien à exporter.');const keys=Object.keys(r[0]).filter(k=>k!=='id');save(d.k+'.csv','\ufeff'+[keys,...r.map(x=>keys.map(k=>x[k]))].map(l=>l.map(v=>'"'+String(v??'').replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"').join(';')).join('\n'))}
+ if(b.id==='bkOut')save('sauvegarde-astreinte-hse.json',JSON.stringify(Object.fromEntries(['users','astreinte','sorties','hse'].map(k=>[k,get(k)]))))});
+function save(n,t){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t]));a.download=n;a.click()}
+main.addEventListener('change',e=>{const t=e.target;if(t.dataset.st)set('hse',get('hse').map(h=>h.id===t.dataset.st?{...h,statut:t.value}:h));
+ if(t.id==='bkIn'&&t.files[0])t.files[0].text().then(s=>{try{const j=JSON.parse(s);if(!Array.isArray(j.users))throw 0;['users','astreinte','sorties','hse'].forEach(k=>set(k,j[k]||[]));alert('Sauvegarde restaurée.');render()}catch(x){alert('Fichier de sauvegarde non reconnu.')}})});
+render();
+}
+})();
+</script>
+</body></html>
